@@ -1,5 +1,5 @@
 import { Catalog } from "@rent-sift/catalog";
-import { platforms } from "@rent-sift/rentals";
+import { platforms } from "@rent-sift/rentals/platforms";
 
 export function createDemo() {
   const demo = new Catalog(":memory:");

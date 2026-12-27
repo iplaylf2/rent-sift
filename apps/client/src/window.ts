@@ -38,7 +38,11 @@ export async function openDesktop(
     return browser;
   }
   const run = dispatcher({
-    search: (query) => ({ ...catalog().search(query), demo: !!demo }),
+    search: (query) => ({
+      ...catalog().search(query),
+      demo: !!demo,
+      preferences: catalog().getPreferences(),
+    }),
     star: ({ url, starred }) => {
       catalog().star(url, starred);
       return null;
@@ -58,8 +62,8 @@ export async function openDesktop(
       return null;
     },
     open: ({ url }) => capture().open(url),
-    collect: async () => {
-      const { pages, saved } = await capture().collect({}, true);
+    collect: async (filters) => {
+      const { pages, saved } = await capture().collect(filters, true);
       return { pages, saved };
     },
   });

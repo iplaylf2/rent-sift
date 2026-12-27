@@ -1,4 +1,5 @@
-import { type Listing, type Platform, parseListing, platformFor } from "@rent-sift/rentals";
+import type { Listing } from "@rent-sift/rentals";
+import { type Platform, parseListing, platformFor } from "@rent-sift/rentals/platforms";
 import type { Page } from "patchright";
 
 import type { PageReport } from "./commands.ts";
@@ -15,7 +16,7 @@ export function handoff(platform: string): PageReport {
 export async function inspect(
   page: Page,
   site: Platform,
-  collect: boolean,
+  action: "open" | "login" | "collect",
 ): Promise<{ report: PageReport; listings: Listing[] }> {
   const url = new URL(page.url());
   const platform = site.id;
@@ -23,7 +24,7 @@ export async function inspect(
 
   const snapshot = await page
     .evaluate(
-      ({ selectors, readCards, expectedUrl }) => {
+      ({ selectors, action: intent, expectedUrl, host }) => {
         // oxlint-disable-next-line unicorn/consistent-function-scoping -- Patchright serializes this callback into the page.
         function visible(node: HTMLElement) {
           if (!node.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
@@ -37,11 +38,12 @@ export async function inspect(
         }
 
         const prompt =
-          /人机验证|安全验证|访问验证|滑动验证|请完成验证|请完成安全校验|访问过于频繁|访问受限|请先登录|登录后查看|captcha|security check/i;
+          /人机验证|安全验证|访问验证|滑动验证|请完成验证|请完成安全校验|访问过于频繁|访问受限|请先登录|登录后查看|扫码登录|短信登录|验证码登录|captcha|security check/i;
         const challenge = [
           'input[type="password"]',
           'input[autocomplete="one-time-code"]',
           'iframe[src*="captcha" i]',
+          'iframe[src*="/login" i]',
           'iframe[title*="验证"]',
           'iframe[src*="/verify" i]',
           '[id*="captcha" i]',
@@ -62,7 +64,41 @@ export async function inspect(
           return null;
         }
 
-        if (!readCards) return [];
+        if (intent === "login") {
+          const entries = Array.from(
+            document.querySelectorAll<HTMLElement>("a, button, [role=button]"),
+          ).filter((node) => {
+            if (!/^登\s*录(?:\s*[/／]\s*注册)?$/.test(visibleText(node).trim())) return false;
+            if (
+              node.closest('form, [form], dialog, [role="dialog"], [aria-modal="true"]') ||
+              node.closest(selectors.card)
+            )
+              return false;
+            const rect = node.getBoundingClientRect();
+            if (
+              rect.top > 160 ||
+              !node.contains(
+                document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2),
+              )
+            )
+              return false;
+            const href = node.closest("a")?.getAttribute("href");
+            if (!href || /^javascript:\s*(?:void\(0\))?;?$/i.test(href)) return true;
+            const link = URL.parse(href, document.baseURI);
+            return (
+              link &&
+              link.protocol === "https:" &&
+              !link.port &&
+              !link.username &&
+              !link.password &&
+              new RegExp(host).test(link.hostname)
+            );
+          });
+          if (entries.length !== 1) return "manual";
+          entries[0]!.click();
+          return "clicked";
+        }
+        if (intent === "open") return [];
         return Array.from(document.querySelectorAll<HTMLElement>(selectors.card))
           .filter(visible)
           .map((card) => {
@@ -77,7 +113,7 @@ export async function inspect(
             };
           });
       },
-      { selectors: site.selectors, readCards: collect, expectedUrl: url.href },
+      { selectors: site.selectors, action, expectedUrl: url.href, host: site.host.source },
     )
     .catch((error: unknown) => {
       if (page.isClosed() || page.url() !== url.href) return null;
@@ -90,6 +126,14 @@ export async function inspect(
       listings: [],
     };
   if (!snapshot || page.url() !== url.href) return { report: handoff(platform), listings: [] };
+  if (typeof snapshot === "string") {
+    const message =
+      snapshot === "clicked"
+        ? "已点击登录入口。请在原站完成登录，回到列表后确认。"
+        : "未能确定唯一的登录入口。请在原窗口手动登录或确认已登录。";
+    return { report: { platform, state: "needs_human", message }, listings: [] };
+  }
+  const collect = action === "collect";
   const listings = snapshot
     .map((card) => parseListing(site, url, card))
     .filter((item) => item !== undefined);

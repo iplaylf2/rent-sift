@@ -7,7 +7,7 @@ import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 
 import { Catalog } from "@rent-sift/catalog";
-import { platforms } from "@rent-sift/rentals";
+import { platforms } from "@rent-sift/rentals/platforms";
 import { test } from "vitest";
 
 test(
@@ -60,6 +60,7 @@ test(
     const unopened = await call("collect_rentals");
     assert.match(unopened.content[0].text, /请先打开/);
     assert.equal((await call("analyze_rentals")).structuredContent.metrics.total, 0);
+    assert.equal((await call("get_preferences")).structuredContent.preferences, null);
     assert.equal(existsSync(path), false);
     using db = new Catalog(path);
     db.save([
@@ -83,6 +84,50 @@ test(
     const other = await call("analyze_rentals", { city: "北京" });
     assert.equal(other.structuredContent.metrics.total, 0);
     assert.deepEqual(other.structuredContent.cities, []);
+    const preferences = {
+      filters: { city: "杭州", maxRent: 2700 },
+      publicTransit: [{ destination: "中央公园站", maxTransfers: 0 }],
+      notes: "希望小区安静",
+    };
+    assert.deepEqual(
+      (await call("set_preferences", { preferences })).structuredContent.preferences,
+      preferences,
+    );
+    assert.deepEqual(db.getPreferences(), preferences);
+    const local = (await call("analyze_rentals")).structuredContent;
+    assert.deepEqual(local.filters, preferences.filters);
+    assert.equal(local.metrics.total, 0);
+    assert.ok(!JSON.stringify(local).includes("中央公园站"));
+    const urls = (await call("list_platforms")).structuredContent;
+    assert.equal(urls.city, "杭州");
+    assert.deepEqual(
+      urls.platforms,
+      platforms.map(({ id, name, listUrl }) => ({ id, name, url: listUrl("杭州") })),
+    );
+    assert.equal(
+      (await call("analyze_rentals", { maxRent: 2900 })).structuredContent.metrics.total,
+      1,
+    );
+    assert.equal(
+      (await call("analyze_rentals", { usePreferences: false })).structuredContent.metrics.total,
+      1,
+    );
+    assert.equal((await call("collect_rentals", { minRent: 3000 })).isError, true);
+    for (const filters of [
+      {},
+      { city: " " },
+      { minRent: 3000, maxRent: 1000 },
+      { platform: "5i5j" },
+    ]) {
+      assert.equal((await call("set_preferences", { preferences: { filters } })).isError, true);
+    }
+    assert.deepEqual((await call("get_preferences")).structuredContent.preferences, preferences);
+    assert.equal(
+      (await call("set_preferences", { preferences: null })).structuredContent.preferences,
+      null,
+    );
+    assert.equal(db.getPreferences(), null);
+    assert.equal(db.search().metrics.total, 1);
     child.stdin.end();
   },
 );

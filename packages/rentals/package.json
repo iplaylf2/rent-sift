@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/listings.ts"
+    ".": "./src/listings.ts",
+    "./platforms": "./src/platforms.ts"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
   }
 }

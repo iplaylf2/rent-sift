@@ -67,10 +67,12 @@ for (const folder of readdirSync(join(compiled, "packages"))) {
   } = JSON.parse(readFileSync(join("packages", folder, "package.json"), "utf8"));
   const target = join(modules, packageName);
   cpSync(join(compiled, "packages", folder, "src"), target, { recursive: true });
-  writeFileSync(
-    join(target, "package.json"),
-    JSON.stringify({ type, exports: entry["."].replace("./src/", "./").replace(/\.ts$/, ".js") }),
+  const exports = Object.fromEntries(
+    Object.entries(entry).flatMap(([key, path]) =>
+      typeof path === "string" ? [[key, path.replace("./src/", "./").replace(/\.ts$/, ".js")]] : [],
+    ),
   );
+  writeFileSync(join(target, "package.json"), JSON.stringify({ type, exports }));
 }
 await buildUI(join(stage, "ui"));
 

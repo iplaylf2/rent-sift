@@ -3,7 +3,15 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { type Filters, type Listing, sift } from "@rent-sift/rentals";
+import {
+  bedroomCount,
+  type Filters,
+  type Listing,
+  type Preferences,
+  preferences,
+  rentalType,
+  sift,
+} from "@rent-sift/rentals";
 
 import * as rows from "./report.ts";
 
@@ -20,8 +28,6 @@ function catalogPath() {
 
 type Search = Filters & {
   platform?: string | undefined;
-  city?: string | undefined;
-  minRent?: number | undefined;
   starred?: boolean | undefined;
   reduced?: boolean | undefined;
   order?: "recent" | "low" | "high" | undefined;
@@ -57,7 +63,14 @@ const schema = `
   CREATE VIEW current_listing AS
     SELECT listing.*, (SELECT rent FROM price WHERE url = listing.url AND rent IS NOT NULL
       ORDER BY id DESC LIMIT 1 OFFSET 1) AS previousRent FROM listing;
-  PRAGMA user_version = 1;
+`;
+
+const preferencesSchema = `
+  CREATE TABLE preferences (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    data TEXT NOT NULL CHECK (json_valid(data))
+  ) STRICT;
+  PRAGMA user_version = 2;
 `;
 
 const orders = {
@@ -86,6 +99,8 @@ export class Catalog {
     });
     try {
       this.#initialize(readOnly && !memory);
+      this.#db.function("rental_type", { deterministic: true }, (text) => rentalType(String(text)));
+      this.#db.function("bedrooms", { deterministic: true }, (text) => bedroomCount(String(text)));
       if (readOnly && memory) this.#db.exec("PRAGMA query_only=ON");
     } catch (error) {
       this.#db.close();
@@ -93,19 +108,28 @@ export class Catalog {
     }
   }
 
+  #version() {
+    return this.#db.prepare("PRAGMA user_version").get()?.user_version;
+  }
+
   #initialize(readOnly: boolean) {
-    const version = () => this.#db.prepare("PRAGMA user_version").get()?.user_version;
     const deadline = performance.now() + timeout;
     // Two brand-new processes can both see an empty file. SQLite may skip its busy
     // handler when upgrading the journal lock. Only retry the local initialization.
-    while (version() === 0) {
+    while (true) {
+      const current = this.#version();
+      if (current === 2 || (readOnly && current === 1)) return;
+      if (current !== 0 && current !== 1)
+        throw new Error("房源库版本不匹配，请使用相应版本的 Rent Sift。");
       if (!readOnly) {
         try {
           this.#db.exec("PRAGMA journal_mode=WAL");
           this.#transaction("BEGIN IMMEDIATE", () => {
-            if (version() === 0) this.#db.exec(schema);
+            const version = this.#version();
+            if (version === 0) this.#db.exec(schema);
+            if (version === 0 || version === 1) this.#db.exec(preferencesSchema);
           });
-          break;
+          continue;
         } catch (error) {
           if (!(error instanceof Error && "errcode" in error && error.errcode === sqliteBusy))
             throw error;
@@ -114,7 +138,6 @@ export class Catalog {
       if (performance.now() >= deadline) throw new Error("房源库正在初始化，请稍后再试。");
       Atomics.wait(sleep, 0, 0, 15);
     }
-    if (version() !== 1) throw new Error("房源库版本不匹配，请使用相应版本的 Rent Sift。");
   }
 
   #transaction<T>(begin: "BEGIN" | "BEGIN IMMEDIATE", run: () => T): T {
@@ -127,6 +150,24 @@ export class Catalog {
       if (this.#db.isTransaction) this.#db.exec("ROLLBACK");
       throw error;
     }
+  }
+
+  getPreferences(): Preferences | null {
+    // A read-only client can open a catalog before the first writer upgrades it.
+    if (this.#version() === 1) return null;
+    const row = this.#db.prepare("SELECT data FROM preferences WHERE id = 1").get();
+    return row ? preferences.parse(JSON.parse(String(row.data))) : null;
+  }
+
+  setPreferences(value: Preferences | null) {
+    if (value === null) {
+      this.#db.exec("DELETE FROM preferences");
+      return;
+    }
+    this.#db
+      .prepare(`INSERT INTO preferences(id, data) VALUES (1, ?)
+      ON CONFLICT(id) DO UPDATE SET data=excluded.data`)
+      .run(JSON.stringify(preferences.parse(value)));
   }
 
   blockedUntil(platform: string) {
@@ -212,6 +253,14 @@ export class Catalog {
     if (query.platform) {
       conditions.push("platform = ?");
       values.push(query.platform);
+    }
+    if (query.rentalType) {
+      conditions.push("rental_type(title || ' ' || details) = ?");
+      values.push(query.rentalType);
+    }
+    if (query.bedrooms !== undefined) {
+      conditions.push("bedrooms(title || ' ' || details) = ?");
+      values.push(query.bedrooms);
     }
     if (query.keyword) {
       conditions.push("(instr(title, ?) OR instr(details, ?))");

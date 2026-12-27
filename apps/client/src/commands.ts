@@ -1,4 +1,5 @@
 import type { History, Report } from "@rent-sift/catalog/report";
+import { filters, type Preferences } from "@rent-sift/rentals";
 import * as z from "zod";
 
 import { analysisFilters } from "./filters.ts";
@@ -13,7 +14,7 @@ export type PageReport = {
 const byUrl = z.strictObject({ url: z.url() });
 const empty = z.strictObject({});
 const params = {
-  search: analysisFilters.extend({
+  search: analysisFilters.safeExtend({
     order: z.enum(["recent", "low", "high"]).optional(),
     page: z.int().positive().optional(),
   }),
@@ -23,11 +24,11 @@ const params = {
   demo: z.strictObject({ enabled: z.boolean() }),
   close: empty,
   open: byUrl,
-  collect: empty,
+  collect: filters,
 };
 
 type Results = {
-  search: Report & { demo: boolean };
+  search: Report & { demo: boolean; preferences: Preferences | null };
   star: null;
   history: History;
   remove: null;

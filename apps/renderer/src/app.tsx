@@ -17,7 +17,7 @@ import {
   SlidersHorizontal,
   TrendingDown,
 } from "@lucide/solid";
-import { platforms } from "@rent-sift/rentals";
+import { platforms } from "@rent-sift/rentals/platforms";
 import { render } from "@solidjs/web";
 import {
   createDeferred,
@@ -383,7 +383,11 @@ function App() {
         )}
       </main>
       <Show when={capture()}>
-        <Capture onClose={() => setCapture(false)} refresh={reload} />
+        <Capture
+          preferences={report().preferences}
+          onClose={() => setCapture(false)}
+          refresh={reload}
+        />
       </Show>
       <Show when={selected()} keyed>
         {(item) => (

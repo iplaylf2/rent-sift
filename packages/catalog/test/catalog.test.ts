@@ -4,8 +4,10 @@ import { once } from "node:events";
 import { mkdtempDisposableSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { Catalog } from "@rent-sift/catalog";
+import { sift } from "@rent-sift/rentals";
 import { test } from "vitest";
 
 function listing(id: number, monthlyRent: number | null) {
@@ -49,6 +51,43 @@ test("connections share a durable catalog, preserve stars and record price trans
   reopened.remove(record.url);
   assert.deepEqual(reopened.history(record.url), []);
   assert.equal(reopened.search().metrics.total, 0);
+});
+
+test("an existing catalog gains portable preferences without losing listings, history or cooldowns", () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-"));
+  const path = join(dir.path, "catalog.sqlite3");
+  const rows = [
+    { ...listing(1, 2300), details: "两室一厅" },
+    { ...listing(2, 3400), details: "2 居室", platform: "another" },
+    { ...listing(3, 3200), details: "2室1厅", title: "合租" },
+    listing(4, 2800),
+  ];
+  {
+    using db = new Catalog(path);
+    db.save(rows);
+    db.pause("5i5j", 42000);
+  }
+  {
+    using legacy = new DatabaseSync(path);
+    legacy.exec("DROP TABLE preferences; PRAGMA user_version = 1");
+  }
+  using reader = new Catalog(path, { readOnly: true });
+  assert.equal(reader.getPreferences(), null);
+  const filters = { city: "杭州", rentalType: "整租", bedrooms: 2 } as const;
+  {
+    using writer = new Catalog(path);
+    writer.setPreferences({ filters });
+  }
+  using reopened = new Catalog(path);
+  assert.deepEqual(reopened.getPreferences(), { filters });
+  assert.deepEqual(reader.getPreferences(), { filters });
+  assert.equal(reader.blockedUntil("5i5j"), 42000);
+  assert.equal(reader.history(rows[0]!.url).length, 1);
+  assert.equal(reader.analyze(filters).metrics.total, 2);
+  assert.deepEqual(
+    reader.search(filters).items.map((row) => row.url),
+    sift(rows, filters).map((row) => row.url),
+  );
 });
 
 test("aggregates share filter scope, exclude unknown prices and treat search text literally", () => {

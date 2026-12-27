@@ -1,6 +1,7 @@
 import { Check, Copy, Trash2, X } from "@lucide/solid";
-import { platforms } from "@rent-sift/rentals";
-import { createMemo, createSignal, For, Loading, onSettled, type Element } from "solid-js";
+import type { Filters, Preferences } from "@rent-sift/rentals";
+import { platforms } from "@rent-sift/rentals/platforms";
+import { createMemo, createSignal, For, Loading, onSettled, Show, type Element } from "solid-js";
 
 import { call, date, errorText, money, platformName, type SavedListing } from "./client.ts";
 import { Change } from "./Overview.tsx";
@@ -27,9 +28,28 @@ function Dialog(props: { title: string; onClose: () => void; children: Element }
   );
 }
 
-export function Capture(props: { onClose: () => void; refresh: () => void }) {
+function criteria({ city, minRent, maxRent, keyword, rentalType, bedrooms }: Filters) {
+  return [
+    city,
+    rentalType,
+    bedrooms && `${bedrooms} 居室`,
+    minRent !== undefined && `月租 ≥ ${money(minRent)}`,
+    maxRent !== undefined && `月租 ≤ ${money(maxRent)}`,
+    keyword && `包含「${keyword}」`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+export function Capture(props: {
+  preferences: Preferences | null;
+  onClose: () => void;
+  refresh: () => void;
+}) {
   const [url, setUrl] = createSignal("");
   const [busy, setBusy] = createSignal(false);
+  const [apply, setApply] = createSignal(true);
+  const city = () => props.preferences?.filters.city;
   const [messages, setMessages] = createSignal<string[]>([]);
   async function run(action: "open" | "collect" | "close") {
     setBusy(true);
@@ -38,7 +58,10 @@ export function Capture(props: { onClose: () => void; refresh: () => void }) {
         const result = await call(action, { url: url().trim() });
         setMessages([result.message]);
       } else if (action === "collect") {
-        const { pages, saved } = await call(action, {});
+        const { pages, saved } = await call(
+          action,
+          apply() ? (props.preferences?.filters ?? {}) : {},
+        );
         setMessages([
           `本次保存或更新 ${saved} 套房源`,
           ...pages
@@ -58,15 +81,21 @@ export function Capture(props: { onClose: () => void; refresh: () => void }) {
   }
   return (
     <Dialog title="采集房源" onClose={props.onClose}>
-      <p>粘贴目标城市的租房列表网址，或选择示例地址。</p>
+      <p>粘贴租房列表网址，或选择{city() ? `${city()}的租房平台` : "示例地址"}。</p>
       <div class="examples">
         <For each={platforms}>
-          {(p) => (
-            <button type="button" onClick={() => setUrl(p.example)}>
-              <i class={`dot ${p.id}`} />
-              {p.name} · {p.city(new URL(p.example))}
-            </button>
-          )}
+          {(p) => {
+            const target = () => {
+              const name = city();
+              return name ? p.listUrl(name) : p.example;
+            };
+            return (
+              <button type="button" disabled={!target()} onClick={() => setUrl(target() ?? "")}>
+                <i class={`dot ${p.id}`} />
+                {p.name} · {city() ?? p.city(new URL(p.example))}
+              </button>
+            );
+          }}
         </For>
       </div>
       <form
@@ -88,7 +117,48 @@ export function Capture(props: { onClose: () => void; refresh: () => void }) {
           打开列表
         </button>
       </form>
-      <p>在原网站筛选和验证，再回到这里保存所有已打开的列表。</p>
+      <p>在原网站筛选和验证，再回到这里保存已打开的列表。</p>
+      <Show when={props.preferences}>
+        {(saved) => (
+          <div class="preferences">
+            {criteria(saved().filters) && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={apply()}
+                  onChange={(e) => setApply(e.currentTarget.checked)}
+                />
+                仅保存符合条件的房源
+                <strong>{criteria(saved().filters)}</strong>
+              </label>
+            )}
+            <Show when={saved().publicTransit}>
+              {(trips) => (
+                <section class="transit">
+                  <b>公共交通待评估</b>
+                  <For each={trips()}>
+                    {(trip) => (
+                      <div>
+                        {trip.destination}
+                        <span>
+                          {[
+                            trip.priority && `优先级 ${trip.priority}`,
+                            trip.maxMinutes && `${trip.maxMinutes} 分钟内`,
+                            trip.maxTransfers !== undefined && `换乘 ≤ ${trip.maxTransfers} 次`,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                      </div>
+                    )}
+                  </For>
+                </section>
+              )}
+            </Show>
+            {saved().notes && <div>备注 · {saved().notes}</div>}
+          </div>
+        )}
+      </Show>
       {messages().length > 0 && (
         <output class="notice">
           <For each={messages()}>{(message) => <span>{message}</span>}</For>

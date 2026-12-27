@@ -165,3 +165,39 @@ test("an in-page rate limit pauses collection even when old cards remain", async
   assert.deepEqual(result.listings, []);
   assert.deepEqual(requests, [lianjia, "https://bj.lianjia.com/list"]);
 });
+
+test("a login request opens a single visible entry and hands off without reading the list", async (t) => {
+  const { client, context, requests } = await session(t, (route) =>
+    route.fulfill(
+      html(`<header><a href="#" onclick="document.querySelector('dialog').showModal();return false">登录</a>
+      <a hidden>登录</a></header><dialog>扫码登录</dialog>${card}`),
+    ),
+  );
+  assert.equal((await client.open(lianjia)).state, "ready");
+  const tab = context.pages()[0]!;
+  assert.equal(await tab.locator("dialog").isVisible(), false);
+  const result = await client.open(lianjia, true);
+  assert.equal(result.state, "needs_human");
+  assert.match(result.message, /已点击/);
+  assert.equal(await tab.locator("dialog").isVisible(), true);
+  assert.deepEqual((await client.collect({})).listings, []);
+  await tab.keyboard.press("Escape");
+  await tab.locator("dialog").waitFor({ state: "hidden" });
+  assert.equal((await client.collect({ rentalType: "整租" })).listings.length, 1);
+  assert.deepEqual(requests, [lianjia]);
+});
+
+test("login never submits a form, follows an external link, or clicks through a challenge", async (t) => {
+  const { client, context, requests } = await session(t, (route) =>
+    route.fulfill(
+      html('<form><button>登录</button></form><a href="https://elsewhere.invalid/">登录</a>'),
+    ),
+  );
+  const result = await client.open(lianjia, true);
+  assert.equal(result.state, "needs_human");
+  assert.match(result.message, /手动登录/);
+  const tab = context.pages()[0]!;
+  await tab.setContent('<a href="/login/">登录</a><div role="dialog">人机验证</div>');
+  assert.equal((await client.open(lianjia, true)).state, "needs_human");
+  assert.deepEqual(requests, [lianjia]);
+});

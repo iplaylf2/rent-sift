@@ -1,5 +1,6 @@
 import type { Catalog } from "@rent-sift/catalog";
-import { type Filters, type Listing, type Platform, platformFor, sift } from "@rent-sift/rentals";
+import { type Filters, type Listing, sift } from "@rent-sift/rentals";
+import { type Platform, platformFor } from "@rent-sift/rentals/platforms";
 import { type BrowserContext, chromium, type Page } from "patchright";
 
 import type { PageReport } from "./commands.ts";
@@ -95,21 +96,22 @@ export class RentalBrowser {
   async #inspect(
     page: Page,
     site: Platform,
-    collect: boolean,
+    action: "open" | "login" | "collect",
   ): Promise<{ report: PageReport; listings: Listing[] }> {
     const stop = this.#limit(site.id) ?? (this.#denied.has(page) ? handoff(site.id) : undefined);
     if (stop) return { report: stop, listings: [] };
-    const result = await inspect(page, site, collect);
+    const result = await inspect(page, site, action);
     // A list request can return 429 while the tab is being read.
     const limit = this.#limit(site.id);
     return limit ? { report: limit, listings: [] } : result;
   }
 
-  async open(input: string): Promise<PageReport> {
+  async open(input: string, login = false): Promise<PageReport> {
     const url = new URL(input);
     const site = platformFor(url);
     if (!site) throw new Error("不支持该地址，请使用已支持平台的 HTTPS 租房列表网址。");
     const platform = site.id;
+    const action = login ? "login" : "open";
     const limit = this.#limit(platform);
     if (limit) return limit;
     if (this.#opening) {
@@ -125,12 +127,9 @@ export class RentalBrowser {
       const context = await this.#context;
       for (const tab of context.pages()) {
         if (this.#site(tab) !== site) continue;
-        const { report } = await this.#inspect(tab, site, false);
-        if (
-          report.state !== "ready" ||
-          this.#requested.get(tab)?.url === url.href ||
-          tab.url() === url.href
-        ) {
+        const same = this.#requested.get(tab)?.url === url.href || tab.url() === url.href;
+        const { report } = await this.#inspect(tab, site, same ? action : "open");
+        if (report.state !== "ready" || same) {
           if (!tab.isClosed()) await tab.bringToFront();
           return report;
         }
@@ -165,7 +164,7 @@ export class RentalBrowser {
           }
         );
       }
-      return (await this.#inspect(page, site, false)).report;
+      return (await this.#inspect(page, site, action)).report;
     } finally {
       this.#opening = false;
     }
@@ -178,7 +177,7 @@ export class RentalBrowser {
     for (const page of context?.pages() ?? []) {
       const site = this.#site(page);
       if (!site) continue;
-      const result = await this.#inspect(page, site, true);
+      const result = await this.#inspect(page, site, "collect");
       pages.push({ ...result.report, count: result.listings.length });
       listings.push(...result.listings);
     }

@@ -178,3 +178,58 @@ test("the window rejects unknown commands and invalid parameters before changing
     await closed;
   }
 });
+
+test("capture offers the saved city and applies only the visible hard filters", async (t) => {
+  using db = new Catalog(":memory:");
+  const preferences = {
+    filters: { city: "上海", rentalType: "整租", bedrooms: 2 },
+    publicTransit: [{ destination: "中心站", priority: 1, maxTransfers: 0 }],
+    notes: "喜欢安静的小区",
+  } as const;
+  db.setPreferences({ ...preferences, publicTransit: [...preferences.publicTransit] });
+  const source = await chromium.launch();
+  t.onTestFinished(() => source.close());
+  const context = await source.newContext();
+  const requests: string[] = [];
+  await context.route("**/*", (route) => {
+    requests.push(route.request().url());
+    return route.fulfill({
+      contentType: "text/html; charset=utf-8",
+      body: ["整租·晴园 两室一厅", "合租·星园 2居室", "整租·云园 1室1厅"]
+        .map(
+          (title, id) =>
+            `<div class="content__list--item--main">
+         <p class="content__list--item--title"><a href="/zufang/SH${id}.html">${title}</a></p>
+         </div>`,
+        )
+        .join(""),
+    });
+  });
+  const browser = new RentalBrowser(
+    () => db,
+    async () => context,
+  );
+  const { page, closed } = await openDesktop(ui, db, true, browser);
+  page.setDefaultTimeout(4000);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  try {
+    await button("采集房源").click();
+    await button("链家 · 上海").click();
+    await page.getByText("上海 · 整租 · 2 居室").waitFor();
+    await page.getByText(/中心站.*优先级 1.*换乘 ≤ 0 次/).waitFor();
+    await page.getByText(/喜欢安静的小区/).waitFor();
+    await button("打开列表").click();
+    await page.getByText(/已打开，可在窗口/).waitFor();
+    await button("保存当前房源").click();
+    await page.getByText("本次保存或更新 1 套房源").waitFor();
+    assert.equal(db.search().items[0]?.title, "整租·晴园 两室一厅");
+    await page.getByRole("checkbox", { name: /仅保存符合条件/ }).uncheck();
+    await button("保存当前房源").click();
+    await page.getByText("本次保存或更新 3 套房源").waitFor();
+    assert.deepEqual(db.getPreferences(), preferences);
+    assert.deepEqual(requests, ["https://sh.lianjia.com/zufang/"]);
+  } finally {
+    await page.close();
+    await closed;
+  }
+});
