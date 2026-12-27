@@ -1,0 +1,15 @@
+node_modules/
+.pnpm-store/
+.moon/cache/
+.moon/docker/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Local browser sessions, captures and credentials
+.local/
+.env
+.env.*
+!.env.example
+playwright-report/
+test-results/

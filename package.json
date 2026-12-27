@@ -1,0 +1,26 @@
+{
+  "name": "rent-sift",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.31.0",
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "26.15.1",
+      "onFail": "download"
+    }
+  },
+  "scripts": {
+    "check": "biome check . && moon run :typecheck :test",
+    "test": "moon run :test",
+    "test:browser": "moon run :test-browser",
+    "browser:install": "pnpm --filter @rent-sift/agent exec patchright install chromium",
+    "agent": "node --env-file-if-exists=.env.local apps/agent/src/main.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@moonrepo/cli": "2.6.10",
+    "@types/node": "26.6.12",
+    "typescript": "7.1.2"
+  }
+}

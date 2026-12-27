@@ -1,0 +1,16 @@
+inheritedBy:
+  languages: [typescript]
+
+implicitInputs:
+  - /package.json
+  - /pnpm-lock.yaml
+  - /pnpm-workspace.yaml
+  - /tsconfig.json
+
+tasks:
+  typecheck:
+    command: tsc --noEmit
+    deps: ["^:typecheck"]
+  test:
+    command: node --test "test/**/*.test.ts"
+    deps: ["^:test"]

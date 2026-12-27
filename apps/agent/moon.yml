@@ -1,0 +1,8 @@
+language: typescript
+dependsOn:
+  - rentals
+tasks:
+  test-browser:
+    command: node --env-file-if-exists=../../.env.local --test test/browser.integration.ts
+    options:
+      cache: false
