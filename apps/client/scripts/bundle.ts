@@ -113,7 +113,12 @@ for (const file of readdirSync(stage, { recursive: true, encoding: "utf8" })) {
     "安装包包含本机配置、数据库或浏览器数据",
   );
 }
-execFileSync("tar", [windows ? "-acf" : "-czf", path, "-C", temp.path, name]);
+// Keep the build account out of tar headers. Windows uses ZIP.
+const create = windows ? ["-acf"] : ["--numeric-owner", "-czf"];
+if (!windows && execFileSync("tar", ["--version"], { encoding: "utf8" }).includes("GNU tar")) {
+  create.unshift("--owner=0", "--group=0");
+}
+execFileSync("tar", [...create, path, "-C", temp.path, name]);
 
 // Unpack outside the workspace so its node_modules cannot mask missing dependencies.
 using check = mkdtempDisposableSync(join(tmpdir(), "rent-sift check-"));
