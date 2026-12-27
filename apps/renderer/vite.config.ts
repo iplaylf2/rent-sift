@@ -10,7 +10,6 @@ export default defineConfig({
     target: "esnext",
     modulePreload: false,
     license: { fileName: "licenses.md" },
-    // The desktop context serves only these two assets and index.html.
     rolldownOptions: { output: { entryFileNames: "app.js", assetFileNames: "app[extname]" } },
   },
 });

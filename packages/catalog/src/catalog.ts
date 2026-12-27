@@ -3,13 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import {
-  type Filters,
-  type Listing,
-  type Preferences,
-  preferences,
-  uniqueListings,
-} from "@rent-sift/rentals";
+import { type Listing, listingsByUrl, type Preferences, preferences } from "@rent-sift/rentals";
 import { bedroomCount, rentalType } from "@rent-sift/rentals/text";
 
 import * as rows from "./report.ts";
@@ -25,13 +19,7 @@ function catalogPath() {
   return resolve(process.env.RENT_SIFT_DATA_DIR || join(base, "rent-sift"), "rentals.sqlite3");
 }
 
-type Search = Filters & {
-  platform?: string | undefined;
-  starred?: boolean | undefined;
-  reduced?: boolean | undefined;
-  order?: "recent" | "low" | "high" | undefined;
-  page?: number | undefined;
-};
+type Search = typeof rows.search.infer;
 
 const schema = `
   CREATE TABLE access (
@@ -82,7 +70,7 @@ const orders = {
   recent: "lastSeen DESC, url",
   low: "monthlyRent ASC NULLS LAST, lastSeen DESC, url",
   high: "monthlyRent DESC NULLS LAST, lastSeen DESC, url",
-};
+} satisfies Record<NonNullable<Search["order"]>, string>;
 const pageSize = 20;
 const timeout = 5000;
 const sqliteBusy = 5;
@@ -113,7 +101,7 @@ export class Catalog {
 
   #version() {
     const version = Number(this.#db.prepare("PRAGMA user_version").get()?.user_version);
-    if (!Number.isInteger(version) || version < 0 || version > schemaVersion)
+    if (version < 0 || version > schemaVersion)
       throw new Error("房源库版本不匹配，请使用相应版本的 Rent Sift。");
     return version;
   }
@@ -125,8 +113,7 @@ export class Catalog {
 
   #initialize(readOnly: boolean) {
     const deadline = performance.now() + timeout;
-    // Two brand-new processes can both see an empty file. SQLite may skip its busy
-    // handler when upgrading the journal lock. Only retry the local initialization.
+    // SQLite can skip the busy handler when two processes initialize WAL together.
     while (true) {
       const current = this.#version();
       if (current === schemaVersion) return;
@@ -134,7 +121,7 @@ export class Catalog {
       if (!readOnly) {
         try {
           this.#db.exec("PRAGMA journal_mode=WAL");
-          this.#transaction("BEGIN IMMEDIATE", () => {
+          return this.#transaction("BEGIN IMMEDIATE", () => {
             const version = this.#version();
             if (version === schemaVersion) return;
             if (version === 0) this.#db.exec(schema);
@@ -146,7 +133,6 @@ export class Catalog {
                 bedrooms=bedrooms(title || ' ' || details)`);
             }
           });
-          continue;
         } catch (error) {
           if (!(error instanceof Error && "errcode" in error && error.errcode === sqliteBusy))
             throw error;
@@ -170,7 +156,6 @@ export class Catalog {
   }
 
   getPreferences(): Preferences | null {
-    // A read-only client can open a catalog before the first writer upgrades it.
     if (this.#version() === 1) return null;
     const row = this.#db.prepare("SELECT data FROM preferences WHERE id = 1").get();
     return row ? preferences.assert(JSON.parse(String(row.data))) : null;
@@ -184,7 +169,7 @@ export class Catalog {
     this.#db
       .prepare(`INSERT INTO preferences(id, data) VALUES (1, ?)
       ON CONFLICT(id) DO UPDATE SET data=excluded.data`)
-      .run(JSON.stringify(preferences.assert(value)));
+      .run(JSON.stringify(value));
   }
 
   blockedUntil(platform: string) {
@@ -201,7 +186,6 @@ export class Catalog {
       .run(platform, until);
   }
 
-  // Reserve atomically across desktop windows and MCP processes before navigating.
   reserveNavigation(platform: string, now: number, interval: number) {
     return this.#transaction("BEGIN IMMEDIATE", () => {
       const state = this.#db
@@ -217,9 +201,9 @@ export class Catalog {
     });
   }
 
-  save(listings: Listing[], seen = Date.now()) {
-    const unique = uniqueListings(listings);
-    if (!unique.length) return 0;
+  save(listings: Listing[] | ReadonlyMap<string, Listing>, seen = Date.now()) {
+    const batch = Array.isArray(listings) ? listingsByUrl(listings) : listings;
+    if (!batch.size) return 0;
     return this.#transaction("BEGIN IMMEDIATE", () => {
       const upsert = this.#db.prepare(`
         INSERT INTO listing(url, platform, city, title, details, monthlyRent, rentalType, bedrooms, firstSeen, lastSeen)
@@ -229,7 +213,7 @@ export class Catalog {
           monthlyRent=excluded.monthlyRent, lastSeen=excluded.lastSeen
         WHERE excluded.lastSeen >= listing.lastSeen`);
       let saved = 0;
-      for (const item of unique) {
+      for (const item of batch.values()) {
         saved += Number(
           upsert.run(
             item.url,
@@ -266,21 +250,11 @@ export class Catalog {
   #summary(query: Search) {
     const conditions: string[] = [];
     const values: (number | string)[] = [];
-    if (query.city) {
-      conditions.push("city = ?");
-      values.push(query.city);
-    }
-    if (query.platform) {
-      conditions.push("platform = ?");
-      values.push(query.platform);
-    }
-    if (query.rentalType) {
-      conditions.push("rentalType = ?");
-      values.push(query.rentalType);
-    }
-    if (query.bedrooms !== undefined) {
-      conditions.push("bedrooms = ?");
-      values.push(query.bedrooms);
+    for (const key of ["city", "platform", "rentalType", "bedrooms"] as const) {
+      const value = query[key];
+      if (value === undefined) continue;
+      conditions.push(`${key} = ?`);
+      values.push(value);
     }
     if (query.keyword) {
       conditions.push("(instr(title, ?) OR instr(details, ?))");
@@ -296,7 +270,6 @@ export class Catalog {
     }
     if (query.starred) conditions.push("starred = 1");
     if (query.reduced) conditions.push("monthlyRent < previousRent");
-    // An older database may be opened read-only before the first writer upgrades it.
     const source =
       this.#version() === schemaVersion
         ? "current_listing"
@@ -344,7 +317,7 @@ export class Catalog {
     return this.#transaction("BEGIN", () => {
       const { from, values, stats } = this.#summary(query);
       const pageCount = Math.max(1, Math.ceil(stats.metrics.total / pageSize));
-      const page = Math.min(pageCount, Math.max(1, query.page ?? 1));
+      const page = Math.min(pageCount, query.page ?? 1);
       const items = rows.listings.assert(
         this.#db
           .prepare(`SELECT * ${from} ORDER BY ${orders[query.order ?? "recent"]}

@@ -10,11 +10,11 @@ import { dispatcher } from "./commands.ts";
 import { createDemo } from "./demo.ts";
 
 const origin = "https://rent-sift.invalid";
-const assets = new Map([
+const assets = new Map<string, [string, string]>([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
   ["/app.css", ["app.css", "text/css; charset=utf-8"]],
-] as const);
+]);
 
 export async function openDesktop(
   directory: string,
@@ -81,13 +81,13 @@ export async function openDesktop(
     if (extra !== page) void extra.close();
   });
 
-  // All requests terminate in this context. Rental sites use a different browser.
   await context.route("**/*", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (url.origin !== origin || request.frame() !== page.mainFrame()) return route.abort();
-    for (const [path, [name, type]] of assets) {
-      if (url.pathname !== path || request.method() !== "GET") continue;
+    const asset = assets.get(url.pathname);
+    if (asset && request.method() === "GET") {
+      const [name, type] = asset;
       return route.fulfill({
         contentType: type,
         body: readFileSync(join(directory, name)),
@@ -114,7 +114,7 @@ export async function openDesktop(
           ? "请输入有效的列表地址或筛选条件。"
           : error instanceof Error
             ? error.message
-            : "操作失败，请重试。";
+            : "操作失败。";
       return route.fulfill({ status: 400, json: { message } });
     }
   });

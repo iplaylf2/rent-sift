@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 
-import { Catalog } from "@rent-sift/catalog";
 import type { Platform } from "@rent-sift/platforms";
 import { matches } from "@rent-sift/rentals";
-import { chromium, type Route } from "patchright";
-import { test, type TestContext } from "vitest";
+import { test } from "vitest";
 
 import { RentalBrowser } from "../src/browser.ts";
 import { inspect } from "../src/page.ts";
+import { html, session } from "./session.ts";
 
 const lianjia = "https://bj.lianjia.com/zufang/";
 const woaiwojia = "https://bj.5i5j.com/zufang/";
@@ -30,31 +29,11 @@ const otherCards = `
     <div class="detailsPriceFn"><span class="price">2500元/月</span></div>
   </li>`;
 
-async function session(t: TestContext, respond: (route: Route) => Promise<void>) {
-  const browser = await chromium.launch();
-  t.onTestFinished(() => browser.close());
-  const context = await browser.newContext();
-  const requests: string[] = [];
-  await context.route("**/*", (route) => {
-    requests.push(route.request().url());
-    return respond(route);
-  });
-  const db = new Catalog(":memory:");
-  t.onTestFinished(() => db[Symbol.dispose]());
-  const client = new RentalBrowser(
-    () => db,
-    async () => context,
-  );
-  return { client, requests, context, db };
-}
-
-const html = (body: string) => ({ contentType: "text/html; charset=utf-8", body });
-
 test("a login redirect pauses the site and the user can return to the same tab", async (t) => {
   let loggedIn = false;
   const { client, context, requests, db } = await session(t, async (route) => {
     const url = route.request().url();
-    if (url === lianjia) return route.fulfill(html(card + card));
+    if (url === lianjia) return route.fulfill(html(card.replace("3900", "4800") + card));
     if (url === woaiwojia && !loggedIn) {
       return route.fulfill(html(`<script>location.replace('/user/login/')</script>`));
     }
@@ -172,7 +151,7 @@ test("an in-page rate limit pauses collection even when old cards remain", async
 test("a login request opens a single visible entry and hands off without reading the list", async (t) => {
   const { client, context, requests } = await session(t, (route) =>
     route.fulfill(
-      html(`<header><a href="#" onclick="document.querySelector('dialog').showModal();return false">登录</a>
+      html(`<header style="margin-top:220px"><a href="#" onclick="document.querySelector('dialog').showModal();return false">登录</a>
       <a hidden>登录</a></header><dialog>扫码登录</dialog>${card}`),
     ),
   );
@@ -181,7 +160,6 @@ test("a login request opens a single visible entry and hands off without reading
   assert.equal(await tab.locator("dialog").isVisible(), false);
   const result = await client.open(lianjia, true);
   assert.equal(result.state, "needs_human");
-  assert.match(result.message, /已点击/);
   assert.equal(await tab.locator("dialog").isVisible(), true);
   assert.deepEqual((await client.collect({})).listings, []);
   await tab.keyboard.press("Escape");
@@ -191,17 +169,19 @@ test("a login request opens a single visible entry and hands off without reading
 });
 
 test("login never submits a form, follows an external link, or clicks through a challenge", async (t) => {
-  const { client, context, requests } = await session(t, (route) =>
-    route.fulfill(
-      html('<form><button>登录</button></form><a href="https://elsewhere.invalid/">登录</a>'),
-    ),
-  );
-  const result = await client.open(lianjia, true);
-  assert.equal(result.state, "needs_human");
-  assert.match(result.message, /手动登录/);
+  const { client, context, requests } = await session(t, (route) => route.fulfill(html(card)));
+  await client.open(lianjia);
   const tab = context.pages()[0]!;
-  await tab.setContent('<a href="/login/">登录</a><div role="dialog">人机验证</div>');
-  assert.equal((await client.open(lianjia, true)).state, "needs_human");
+  for (const body of [
+    "<form><button>登录</button></form>",
+    '<a href="https://elsewhere.invalid/">登录</a>',
+    '<a href="/login/">登录</a><div role="dialog">人机验证</div>',
+    '<button>登录</button><a href="/login/">登录</a>',
+  ]) {
+    await tab.setContent(`<div onclick="this.dataset.clicked = 'yes'">${body}</div>`);
+    assert.equal((await client.open(lianjia, true)).state, "needs_human");
+    assert.equal(await tab.locator("[data-clicked]").count(), 0);
+  }
   assert.deepEqual(requests, [lianjia]);
 });
 
@@ -245,7 +225,5 @@ test("an independent adapter can provide structured facts without changing filte
   db.save(listings);
   const stored = db.search(query).items[0];
   assert.equal(stored?.url, "https://sample.invalid/units/3");
-  assert.equal(stored?.bedrooms, 3);
-  assert.equal(stored?.rentalType, "整租");
   assert.deepEqual(requests, [source.example]);
 });

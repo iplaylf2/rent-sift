@@ -1,7 +1,21 @@
-import { listing } from "@rent-sift/rentals";
+import { checkFilters, filterFields, listing } from "@rent-sift/rentals";
 import { type } from "arktype";
 
-// SQLite returns untyped rows. Validate the query projections before exposing them to either client.
+export const analysisFields = filterFields.merge({
+  "+": "reject",
+  "platform?": "string > 0",
+  "starred?": "boolean",
+  "reduced?": "boolean",
+});
+
+export const search = analysisFields
+  .merge({
+    "+": "reject",
+    "order?": "'recent' | 'low' | 'high'",
+    "page?": "number.integer > 0 & number.safe",
+  })
+  .narrow(checkFilters);
+
 const rent = listing.get("monthlyRent");
 const integer = type("number.integer & number.safe");
 const count = type("number.integer >= 0 & number.safe");

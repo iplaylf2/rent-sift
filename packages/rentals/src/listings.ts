@@ -1,8 +1,8 @@
 import { type, type Traversal } from "arktype";
 
-const rentalType = type("'整租' | '合租'");
+const rentalTypeSchema = type("'整租' | '合租'");
 const positiveInt = type("number.integer > 0 & number.safe");
-const text = type("string > 0 |> string.trim |> string > 0");
+const text = type(/\S/).pipe(type("string.trim"));
 
 const rental = type({
   "+": "reject",
@@ -10,14 +10,14 @@ const rental = type({
   title: "string > 0",
   details: "string",
   monthlyRent: "number > 0 | null",
-  rentalType: rentalType.or("null"),
+  rentalType: rentalTypeSchema.or("null"),
   bedrooms: positiveInt.or("null"),
 });
 
 export const listing = rental.merge({
   "+": "reject",
   platform: "string > 0",
-  url: type("string.url").narrow((url) => URL.parse(url)?.protocol === "https:"),
+  url: type.string.narrow((url) => URL.parse(url)?.protocol === "https:"),
 });
 
 export type Rental = typeof rental.infer;
@@ -25,25 +25,31 @@ export type Listing = typeof listing.infer;
 
 export const filterFields = type({
   "+": "reject",
-  "city?": text.describe("城市名称，例如北京，不带市字后缀"),
-  "minRent?": type("number >= 0").describe("每月租金下限（元）"),
-  "maxRent?": type("number > 0").describe("每月租金上限（元）"),
-  "rentalType?": rentalType.describe("出租方式，排除未标明的房源"),
-  "bedrooms?": positiveInt.describe("居室数量，例如二居室填 2，排除未标明的房源"),
-  "keyword?": text.describe("标题或房源描述必须包含的连续文字"),
+  "city?": text.describe("城市名，省略「市」"),
+  "minRent?": type("number >= 0").describe("月租下限（元）"),
+  "maxRent?": type("number > 0").describe("月租上限（元）"),
+  "rentalType?": rentalTypeSchema,
+  "bedrooms?": positiveInt,
+  "keyword?": text.describe("标题或描述中的连续文字"),
 });
 
 export type Filters = typeof filterFields.infer;
 
+const rangeError = "月租下限不能高于上限";
+
+function validRange({ minRent, maxRent }: Filters) {
+  return minRent === undefined || maxRent === undefined || minRent <= maxRent;
+}
+
 export function checkFilters(query: Filters, ctx: Traversal) {
   if (Array.isArray(query)) return ctx.mustBe("an object");
-  const { minRent, maxRent } = query;
-  return (
-    minRent === undefined ||
-    maxRent === undefined ||
-    minRent <= maxRent ||
-    ctx.reject({ message: "月租下限不能高于上限", path: ["maxRent"] })
-  );
+  return validRange(query) || ctx.reject({ message: rangeError, path: ["maxRent"] });
+}
+
+export function mergeFilters<T extends Filters>(query: T, saved?: Filters) {
+  const applied = { ...saved, ...query };
+  if (!validRange(applied)) throw new RangeError(rangeError);
+  return applied;
 }
 
 export const filters = filterFields.narrow(checkFilters);
@@ -51,7 +57,7 @@ export const filters = filterFields.narrow(checkFilters);
 const trip = type({
   "+": "reject",
   destination: text,
-  "priority?": positiveInt.describe("给已排序的目的地编号，1 最重要，留空表示未参与排序"),
+  "priority?": positiveInt.describe("1 最重要，留空不排序"),
   "maxMinutes?": positiveInt,
   "maxTransfers?": "number.integer >= 0 & number.safe",
 });
@@ -59,11 +65,8 @@ const trip = type({
 export const preferences = type({
   "+": "reject",
   filters,
-  "publicTransit?": trip
-    .array()
-    .atLeastLength(1)
-    .describe("公共交通目的地和单程要求，供后续评估，不按地名过滤房源"),
-  "notes?": text.describe("留给用户和 Agent 的其他找房偏好，不自动筛选"),
+  "publicTransit?": trip.array().atLeastLength(1).describe("单程公共交通要求，仅供评估"),
+  "notes?": text.describe("其他偏好，不参与筛选"),
 }).narrow(
   ({ filters: query, publicTransit, notes }, ctx) =>
     !!notes ||
@@ -74,25 +77,21 @@ export const preferences = type({
 
 export type Preferences = typeof preferences.infer;
 
-export function matches(item: Rental, query: Filters) {
-  if (query.city !== undefined && item.city !== query.city) return false;
-  if (query.rentalType !== undefined && item.rentalType !== query.rentalType) return false;
-  if (query.bedrooms !== undefined && item.bedrooms !== query.bedrooms) return false;
-  if (
-    query.minRent !== undefined &&
-    (item.monthlyRent === null || item.monthlyRent < query.minRent)
-  )
-    return false;
-  if (
-    query.maxRent !== undefined &&
-    (item.monthlyRent === null || item.monthlyRent > query.maxRent)
-  )
-    return false;
+export function matches(
+  item: Rental,
+  { city, rentalType, bedrooms, minRent, maxRent, keyword }: Filters,
+) {
+  if (city !== undefined && item.city !== city) return false;
+  if (rentalType !== undefined && item.rentalType !== rentalType) return false;
+  if (bedrooms !== undefined && item.bedrooms !== bedrooms) return false;
+  if (keyword && !item.title.includes(keyword) && !item.details.includes(keyword)) return false;
+  if (item.monthlyRent === null) return minRent === undefined && maxRent === undefined;
   return (
-    !query.keyword || item.title.includes(query.keyword) || item.details.includes(query.keyword)
+    (minRent === undefined || item.monthlyRent >= minRent) &&
+    (maxRent === undefined || item.monthlyRent <= maxRent)
   );
 }
 
-export function uniqueListings(listings: Listing[]) {
-  return [...new Map(listings.map((item) => [item.url, item])).values()];
+export function listingsByUrl(items: Listing[]) {
+  return new Map(items.map((item) => [item.url, item]));
 }

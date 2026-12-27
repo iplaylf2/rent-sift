@@ -1,8 +1,6 @@
-import type { History, Report } from "@rent-sift/catalog/report";
-import { checkFilters, filters, type Preferences } from "@rent-sift/rentals";
+import { type History, type Report, search } from "@rent-sift/catalog/report";
+import { filters, type Preferences } from "@rent-sift/rentals";
 import { type } from "arktype";
-
-import { analysisFields } from "./filters.ts";
 
 export type PageReport = {
   platform: string;
@@ -13,13 +11,7 @@ export type PageReport = {
 
 const byUrl = type({ "+": "reject", url: "string.url" });
 const params = {
-  search: analysisFields
-    .merge({
-      "+": "reject",
-      "order?": "'recent' | 'low' | 'high'",
-      "page?": "number.integer > 0 & number.safe",
-    })
-    .narrow(checkFilters),
+  search,
   star: byUrl.merge({ "+": "reject", starred: "boolean" }),
   history: byUrl,
   remove: byUrl,

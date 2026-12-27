@@ -1,6 +1,6 @@
 import type { Catalog } from "@rent-sift/catalog";
 import { type Platform, platformFor } from "@rent-sift/platforms";
-import { type Filters, type Listing, matches, uniqueListings } from "@rent-sift/rentals";
+import { type Filters, type Listing, listingsByUrl, matches } from "@rent-sift/rentals";
 import { type BrowserContext, chromium, type Page } from "patchright";
 
 import type { PageReport } from "./commands.ts";
@@ -109,7 +109,7 @@ export class RentalBrowser {
   async open(input: string, login = false): Promise<PageReport> {
     const url = new URL(input);
     const site = platformFor(url);
-    if (!site) throw new Error("不支持该地址，请使用已支持平台的 HTTPS 租房列表网址。");
+    if (!site) throw new Error("请输入支持平台的 HTTPS 租房列表网址。");
     const platform = site.id;
     const action = login ? "login" : "open";
     const limit = this.#limit(platform);
@@ -160,7 +160,7 @@ export class RentalBrowser {
           this.#limit(platform) ?? {
             platform,
             state: "unavailable",
-            message: "加载未完成，已保留窗口。请用户检查页面，不要自动重试。",
+            message: "加载未完成，请用户检查原窗口，勿自动重试。",
           }
         );
       }
@@ -173,20 +173,23 @@ export class RentalBrowser {
   async collect(filters: Filters, save = false) {
     const context = await this.#context;
     const pages = [];
-    const listings: Listing[] = [];
+    const items: Listing[] = [];
     for (const page of context?.pages() ?? []) {
       const site = this.#site(page);
       if (!site) continue;
       const result = await this.#inspect(page, site, "collect");
       pages.push({ ...result.report, count: result.listings.length });
-      listings.push(...result.listings);
+      items.push(...result.listings);
     }
     if (!pages.length) throw new Error("请先打开租房列表。");
-    const selected = uniqueListings(listings).filter((item) => matches(item, filters));
+    const listings = listingsByUrl(items);
+    for (const [url, item] of listings) {
+      if (!matches(item, filters)) listings.delete(url);
+    }
     return {
       pages,
-      listings: selected,
-      saved: save ? this.#catalog().save(selected) : 0,
+      listings: [...listings.values()],
+      saved: save ? this.#catalog().save(listings) : 0,
     };
   }
 

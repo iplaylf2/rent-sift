@@ -4,9 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/catalog.ts",
-    "./report": {
-      "types": "./src/report.ts"
-    }
+    "./report": "./src/report.ts"
   },
   "dependencies": {
     "@rent-sift/rentals": "workspace:*",

@@ -1,5 +1,5 @@
-import { type Platform, matchesList } from "@rent-sift/platforms";
-import { parseListing } from "@rent-sift/platforms/listings";
+import type { Platform } from "@rent-sift/platforms";
+import { listingReader } from "@rent-sift/platforms/listings";
 import type { Listing } from "@rent-sift/rentals";
 import type { Page } from "patchright";
 
@@ -9,7 +9,7 @@ export function handoff(platform: string): PageReport {
   return {
     platform,
     state: "needs_human",
-    message: "已暂停采集。请检查原窗口，按需登录或验证，回到列表后确认再采集。",
+    message: "请在原窗口登录或验证，回到列表后确认。",
   };
 }
 
@@ -21,7 +21,8 @@ export async function inspect(
 ): Promise<{ report: PageReport; listings: Listing[] }> {
   const url = new URL(page.url());
   const platform = site.id;
-  if (!matchesList(site, url)) return { report: handoff(platform), listings: [] };
+  const read = listingReader(site, url);
+  if (!read) return { report: handoff(platform), listings: [] };
 
   const snapshot = await page
     .evaluate(
@@ -77,7 +78,6 @@ export async function inspect(
               return false;
             const rect = node.getBoundingClientRect();
             if (
-              rect.top > 160 ||
               !node.contains(
                 document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2),
               )
@@ -130,20 +130,18 @@ export async function inspect(
   if (typeof snapshot === "string") {
     const message =
       snapshot === "clicked"
-        ? "已点击登录入口。请在原站完成登录，回到列表后确认。"
-        : "未能确定唯一的登录入口。请在原窗口手动登录或确认已登录。";
+        ? "已点击登录入口。请完成登录，回到列表后确认。"
+        : "请在原窗口手动登录或确认已登录。";
     return { report: { platform, state: "needs_human", message }, listings: [] };
   }
   const collect = action === "collect";
-  const listings = snapshot
-    .map((card) => parseListing(site, url, card))
-    .filter((item) => item !== undefined);
+  const listings = snapshot.map(read).filter((item) => item !== undefined);
   if (collect && !listings.length) {
     return {
       report: {
         platform,
         state: "unrecognized",
-        message: "未识别到房源，请人工检查列表，勿自动刷新。",
+        message: "未识别到房源，请手动检查列表。",
       },
       listings,
     };
@@ -152,7 +150,7 @@ export async function inspect(
     report: {
       platform,
       state: "ready",
-      message: collect ? "已读取" : "已打开，可在窗口中调整筛选条件。",
+      message: collect ? "已读取" : "已打开列表。",
     },
     listings,
   };

@@ -16,10 +16,9 @@ export interface Platform {
     price: string;
     details: string;
   };
-  readCard: (card: Card, city: string) => Rental | undefined;
+  readCard: (card: Card, city: string) => Rental;
 }
 
-// "sz" identifies Suzhou on 5i5j and Shenzhen on Lianjia. Keep unmapped hosts separate.
 function cities(names: Record<string, string>, example: string) {
   const codes = new Map(Object.entries(names));
   const byName = new Map([...codes].map(([code, city]) => [city, code]));
@@ -111,9 +110,8 @@ export interface Card {
   details: string;
 }
 
-function readTextCard(card: Card, city: string): Rental | undefined {
+function readTextCard(card: Card, city: string): Rental {
   const title = card.title.replace(/\s+/g, " ").trim();
-  if (!title) return undefined;
   const details = card.details.replace(/\s+/g, " ").trim();
   const text = `${title} ${details}`;
   const price = /^(\d+(?:,\d{3})*(?:\.\d+)?)\s*元\s*\/\s*月$/.exec(card.price.trim());

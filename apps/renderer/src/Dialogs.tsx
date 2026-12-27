@@ -63,7 +63,7 @@ export function Capture(props: {
           apply() ? (props.preferences?.filters ?? {}) : {},
         );
         setMessages([
-          `本次保存或更新 ${saved} 套房源`,
+          `已保存或更新 ${saved} 套房源`,
           ...pages
             .filter((p) => p.state !== "ready")
             .map((p) => `${platformName(p.platform)} · ${p.message}`),
@@ -81,7 +81,6 @@ export function Capture(props: {
   }
   return (
     <Dialog title="采集房源" onClose={props.onClose}>
-      <p>粘贴租房列表网址，或选择{city() ? `${city()}的租房平台` : "示例地址"}。</p>
       <div class="examples">
         <For each={platforms}>
           {(p) => {
@@ -111,27 +110,29 @@ export function Capture(props: {
           value={url()}
           onInput={(e) => setUrl(e.currentTarget.value)}
           required
-          placeholder="https://…"
+          placeholder="粘贴租房列表网址"
         />
         <button class="primary" disabled={busy() || !url().trim()} type="submit">
           打开列表
         </button>
       </form>
-      <p>在原网站筛选和验证，再回到这里保存已打开的列表。</p>
+      <p>在原站筛选或验证后，回到这里保存所有已打开的列表。</p>
       <Show when={props.preferences}>
         {(saved) => (
           <div class="preferences">
-            {criteria(saved().filters) && (
-              <label>
-                <input
-                  type="checkbox"
-                  checked={apply()}
-                  onChange={(e) => setApply(e.currentTarget.checked)}
-                />
-                仅保存符合条件的房源
-                <strong>{criteria(saved().filters)}</strong>
-              </label>
-            )}
+            <Show when={criteria(saved().filters)}>
+              {(summary) => (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={apply()}
+                    onChange={(e) => setApply(e.currentTarget.checked)}
+                  />
+                  仅保存符合条件的房源
+                  <strong>{summary()}</strong>
+                </label>
+              )}
+            </Show>
             <Show when={saved().publicTransit}>
               {(trips) => (
                 <section class="transit">

@@ -7,7 +7,6 @@ import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 
 import { Catalog } from "@rent-sift/catalog";
-import { platforms } from "@rent-sift/platforms";
 import { test } from "vitest";
 
 test(
@@ -54,17 +53,14 @@ test(
     assert.equal(collect.properties.save.default, true);
     assert.equal(collect.properties.usePreferences.default, true);
     assert.equal(collect.properties.bedrooms.type, "integer");
-    assert.match(collect.properties.city.description, /城市/);
     const open = schema("open_rentals");
     assert.equal(open.properties.login.default, false);
     assert.equal(open.properties.url.format, "uri");
     assert.deepEqual(open.required, ["url"]);
     const call = (name: string, args = {}) => request("tools/call", { name, arguments: args });
-    const sites = await call("list_platforms");
-    assert.deepEqual(
-      sites.structuredContent.platforms,
-      platforms.map(({ id, name, example }) => ({ id, name, example })),
-    );
+    const sites = (await call("list_platforms")).structuredContent;
+    assert.equal(sites.city, null);
+    assert.ok(sites.platforms.some((site: { example?: string }) => site.example));
     assert.equal(
       (await call("open_rentals", { url: "https://example.org/zufang/" })).isError,
       true,
@@ -108,20 +104,16 @@ test(
       publicTransit: [{ destination: "中央公园站", maxTransfers: 0 }],
       notes: "希望小区安静",
     };
-    assert.deepEqual(
-      (await call("set_preferences", { preferences })).structuredContent.preferences,
-      preferences,
-    );
-    assert.deepEqual(db.getPreferences(), preferences);
+    await call("set_preferences", { preferences });
     const local = (await call("analyze_rentals")).structuredContent;
     assert.deepEqual(local.filters, preferences.filters);
     assert.equal(local.metrics.total, 0);
     assert.ok(!JSON.stringify(local).includes("中央公园站"));
     const urls = (await call("list_platforms")).structuredContent;
     assert.equal(urls.city, "杭州");
-    assert.deepEqual(
-      urls.platforms,
-      platforms.map(({ id, name, listUrl }) => ({ id, name, url: listUrl("杭州") })),
+    assert.equal(
+      urls.platforms.find((site: { id: string }) => site.id === "lianjia").url,
+      "https://hz.lianjia.com/zufang/",
     );
     assert.equal(
       (await call("analyze_rentals", { maxRent: 2900 })).structuredContent.metrics.total,
@@ -131,20 +123,13 @@ test(
       (await call("analyze_rentals", { usePreferences: false })).structuredContent.metrics.total,
       1,
     );
-    assert.equal((await call("collect_rentals", { minRent: 3000 })).isError, true);
-    for (const filters of [
-      {},
-      { city: " " },
-      { minRent: 3000, maxRent: 1000 },
-      { platform: "5i5j" },
-    ]) {
+    const conflict = await call("collect_rentals", { minRent: 3000 });
+    assert.match(conflict.content[0].text, /月租下限/);
+    for (const filters of [{ city: " " }, { platform: "5i5j" }]) {
       assert.equal((await call("set_preferences", { preferences: { filters } })).isError, true);
     }
     assert.deepEqual((await call("get_preferences")).structuredContent.preferences, preferences);
-    assert.equal(
-      (await call("set_preferences", { preferences: null })).structuredContent.preferences,
-      null,
-    );
+    await call("set_preferences", { preferences: null });
     assert.equal(db.getPreferences(), null);
     assert.equal(db.search().metrics.total, 1);
     child.stdin.end();

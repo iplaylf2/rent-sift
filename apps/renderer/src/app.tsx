@@ -365,7 +365,7 @@ function App() {
                 </div>
               ) : (
                 <footer>
-                  <span>共 {report().metrics.total} 套 · 按详情链接去重</span>
+                  <span>按详情链接去重</span>
                   <div class="filters">
                     <button
                       type="button"
@@ -414,8 +414,6 @@ function App() {
   );
 }
 
-const root = document.getElementById("app");
-if (!root) throw new Error("找不到房源库窗口的挂载元素");
 render(
   () => (
     <Errored
@@ -435,5 +433,5 @@ render(
       </Loading>
     </Errored>
   ),
-  root,
+  document.getElementById("app")!,
 );
