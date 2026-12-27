@@ -9,7 +9,7 @@ import * as rows from "./rows.ts";
 
 export type { SavedListing, PricePoint } from "./rows.ts";
 
-export function catalogPath() {
+function catalogPath() {
   const home = homedir();
   const base =
     process.platform === "win32"

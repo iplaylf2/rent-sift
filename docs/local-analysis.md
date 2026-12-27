@@ -28,6 +28,6 @@
 
 [DuckDB 本地界面](https://duckdb.org/2025/03/12/duckdb-ui)采用浏览器展示、本机引擎查询的分工。Rent Sift 已为可见采集窗口分发 Patchright 和配套 Chromium，因而可以用同一份浏览器程序另开应用窗口，保持三种桌面系统的渲染一致。SolidJS 界面和图标随包编译，查询时不依赖外部站点。代价是同时采集和分析时会有两个浏览器进程组，且这种窗口没有原生托盘、应用菜单和系统安装器集成。
 
-[桌面入口](../apps/client/src/desktop.ts)在独立浏览器上下文中拦截 `https://rent-sift.invalid`，从包内读取固定资源。应用不监听 HTTP 端口。主页面只能通过同源请求调用预定义命令，参数经过校验，界面没有通用 SQL 或文件操作入口。参考 [Electron 对远程内容的隔离建议](https://www.electronjs.org/docs/latest/tutorial/security)，所有租房网站都在独立采集浏览器里打开，网页文本按数据渲染。两个入口只共享业务数据和按平台记录的冷却截止时间，验证与登录由人留在原窗口完成。
+[桌面窗口](../apps/client/src/window.ts)在独立浏览器上下文中拦截 `https://rent-sift.invalid`，从包内读取固定资源。应用不监听 HTTP 端口。主页面只能通过同源请求调用预定义命令，参数经过校验，界面没有通用 SQL 或文件操作入口。参考 [Electron 对远程内容的隔离建议](https://www.electronjs.org/docs/latest/tutorial/security)，所有租房网站都在独立采集浏览器里打开，网页文本按数据渲染。两个入口只共享业务数据和按平台记录的冷却截止时间，验证与登录由人留在原窗口完成。
 
 原生桌面集成需要权衡额外的分发成本。Electron 需要同时维护桌面运行时与采集浏览器。[Tauri 的外部程序机制](https://v2.tauri.app/develop/sidecar/)可以承载 Node 采集进程，但要为各目标准备二进制，并管理 WebView、权限和进程生命周期。当前的独立启动、跨进程读写和用户接管均可用现有运行时直接实现。

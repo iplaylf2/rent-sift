@@ -16,5 +16,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["apps/*/src", "packages/*/src", "apps/*/test", "packages/*/test"]
+  "include": ["vitest.config.ts", ".dependency-cruiser.ts"]
 }

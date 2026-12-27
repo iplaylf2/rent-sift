@@ -3,7 +3,11 @@ dependsOn:
   - catalog
   - rentals
 tasks:
+  build:
+    command: vite build
+    deps: ["^:typecheck"]
+    outputs: ["dist/ui"]
   test-browser:
-    command: node --env-file-if-exists=../../.env.local --test "test/*.integration.ts"
+    command: vitest run --root ../.. --project integration $projectSource
     options:
       cache: false

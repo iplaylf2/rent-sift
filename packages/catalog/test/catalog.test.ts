@@ -4,9 +4,9 @@ import { once } from "node:events";
 import { mkdtempDisposableSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
 
 import { Catalog } from "@rent-sift/catalog";
+import { test } from "vitest";
 
 function listing(id: number, monthlyRent: number | null) {
   return {
@@ -19,7 +19,7 @@ function listing(id: number, monthlyRent: number | null) {
   };
 }
 
-await test("connections share a durable catalog, preserve stars and record price transitions only", () => {
+test("connections share a durable catalog, preserve stars and record price transitions only", () => {
   using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-"));
   const path = join(dir.path, "catalog.sqlite3");
   const record = listing(1, 3600);
@@ -51,7 +51,7 @@ await test("connections share a durable catalog, preserve stars and record price
   assert.equal(reopened.search().metrics.total, 0);
 });
 
-await test("aggregates share filter scope, exclude unknown prices and treat search text literally", () => {
+test("aggregates share filter scope, exclude unknown prices and treat search text literally", () => {
   using db = new Catalog(":memory:");
   db.save([
     listing(1, 3800),
@@ -86,7 +86,7 @@ await test("aggregates share filter scope, exclude unknown prices and treat sear
   assert.equal(db.search({ minRent: 10000 }).metrics.median, null);
 });
 
-await test("one invalid row rolls back the batch, while pagination leaves totals intact", () => {
+test("one invalid row rolls back the batch, while pagination leaves totals intact", () => {
   using db = new Catalog(":memory:");
   assert.throws(() => db.save([listing(1, 8000), listing(2, -10)]));
   assert.equal(db.search().metrics.total, 0);
@@ -98,7 +98,7 @@ await test("one invalid row rolls back the batch, while pagination leaves totals
   assert.equal(report.items.at(-1)?.monthlyRent, 1000);
 });
 
-await test("desktop and MCP reserve navigation and share the longest cooldown per platform", () => {
+test("desktop and MCP reserve navigation and share the longest cooldown per platform", () => {
   using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-"));
   const path = join(dir.path, "catalog.sqlite3");
   using desktop = new Catalog(path);
@@ -114,7 +114,7 @@ await test("desktop and MCP reserve navigation and share the longest cooldown pe
   assert.equal(mcp.search().metrics.total, 0);
 });
 
-await test(
+test(
   "independent processes racing to create the same file all retain their writes",
   {
     timeout: 15000,
@@ -139,7 +139,9 @@ await test(
           stdio: ["pipe", "pipe", "inherit"],
         },
       );
-      t.after(() => child.kill());
+      t.onTestFinished(() => {
+        child.kill();
+      });
       return { child, ready: once(child.stdout, "data"), done: once(child, "close") };
     });
     await Promise.all(writers.map((writer) => writer.ready));

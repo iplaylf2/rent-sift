@@ -6,11 +6,12 @@ implicitInputs:
   - /pnpm-lock.yaml
   - /pnpm-workspace.yaml
   - /tsconfig.json
+  - /vitest.config.ts
 
 tasks:
   typecheck:
     command: tsc --noEmit
     deps: ["^:typecheck"]
   test:
-    command: node --test "test/**/*.test.ts"
+    command: vitest run --root ../.. --project unit $projectSource
     deps: ["^:test"]

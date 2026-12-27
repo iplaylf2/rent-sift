@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import test, { type TestContext } from "node:test";
 
 import { Catalog } from "@rent-sift/catalog";
 import { chromium, type Route } from "patchright";
+import { test, type TestContext } from "vitest";
 
 import { RentalBrowser } from "../src/browser.ts";
 
@@ -29,7 +29,7 @@ const otherCards = `
 
 async function session(t: TestContext, respond: (route: Route) => Promise<void>) {
   const browser = await chromium.launch();
-  t.after(() => browser.close());
+  t.onTestFinished(() => browser.close());
   const context = await browser.newContext();
   const requests: string[] = [];
   await context.route("**/*", (route) => {
@@ -37,7 +37,7 @@ async function session(t: TestContext, respond: (route: Route) => Promise<void>)
     return respond(route);
   });
   const db = new Catalog(":memory:");
-  t.after(() => db[Symbol.dispose]());
+  t.onTestFinished(() => db[Symbol.dispose]());
   const client = new RentalBrowser(
     () => db,
     async () => context,
@@ -47,7 +47,7 @@ async function session(t: TestContext, respond: (route: Route) => Promise<void>)
 
 const html = (body: string) => ({ contentType: "text/html; charset=utf-8", body });
 
-await test("a login redirect pauses the site and the user can return to the same tab", async (t) => {
+test("a login redirect pauses the site and the user can return to the same tab", async (t) => {
   let loggedIn = false;
   const { client, context, requests } = await session(t, async (route) => {
     const url = route.request().url();
@@ -92,7 +92,7 @@ await test("a login redirect pauses the site and the user can return to the same
   assert.equal(requests.length, 4);
 });
 
-await test("a visible challenge at the original URL blocks reads and new navigation", async (t) => {
+test("a visible challenge at the original URL blocks reads and new navigation", async (t) => {
   const { client, context, requests } = await session(t, (route) =>
     route.fulfill(html(`${card}<div role="dialog">请完成人机验证</div>`)),
   );
@@ -107,7 +107,7 @@ await test("a visible challenge at the original URL blocks reads and new navigat
   assert.deepEqual(requests, [lianjia]);
 });
 
-await test("429 honors Retry-After across tabs and does not block unrelated sites", async (t) => {
+test("429 honors Retry-After across tabs and does not block unrelated sites", async (t) => {
   const { client, context, requests, db } = await session(t, (route) =>
     route.request().url() === lianjia
       ? route.fulfill({ status: 429, headers: { "Retry-After": "180" }, ...html(card) })
@@ -128,7 +128,7 @@ await test("429 honors Retry-After across tabs and does not block unrelated site
   assert.deepEqual(requests, [lianjia, woaiwojia]);
 });
 
-await test("concurrent, duplicate and rapid opens do not send extra requests", async (t) => {
+test("concurrent, duplicate and rapid opens do not send extra requests", async (t) => {
   const { client, requests } = await session(t, (route) => route.fulfill(html(card)));
   const first = client.open(lianjia);
   assert.equal((await client.open(lianjia)).state, "busy");
@@ -138,7 +138,7 @@ await test("concurrent, duplicate and rapid opens do not send extra requests", a
   assert.deepEqual(requests, [lianjia]);
 });
 
-await test("a denied page cannot leak cards and a user navigation restores access", async (t) => {
+test("a denied page cannot leak cards and a user navigation restores access", async (t) => {
   const { client, context, requests } = await session(t, (route) =>
     route.fulfill({ status: route.request().url() === lianjia ? 403 : 200, ...html(card) }),
   );
@@ -149,7 +149,7 @@ await test("a denied page cannot leak cards and a user navigation restores acces
   assert.equal(requests.length, 2);
 });
 
-await test("an in-page rate limit pauses collection even when old cards remain", async (t) => {
+test("an in-page rate limit pauses collection even when old cards remain", async (t) => {
   const { client, context, requests } = await session(t, (route) =>
     route.request().url() === lianjia
       ? route.fulfill(html(card))

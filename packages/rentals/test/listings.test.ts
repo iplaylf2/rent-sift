@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import test from "node:test";
 
 import { parseListing, platformFor, platforms, sift } from "@rent-sift/rentals";
+import { test } from "vitest";
 
-await test("platform examples resolve to distinct registered platforms", () => {
+test("platform examples resolve to distinct registered platforms", () => {
   assert.equal(new Set(platforms.map(({ id }) => id)).size, platforms.length);
   for (const site of platforms) assert.equal(platformFor(new URL(site.example)), site);
 });
@@ -13,14 +13,14 @@ function city(host: string) {
   return platformFor(page)?.city(page);
 }
 
-await test("city codes are platform-specific and unknown hosts stay distinct", () => {
+test("city codes are platform-specific and unknown hosts stay distinct", () => {
   assert.equal(city("sz.5i5j.com"), "苏州");
   assert.equal(city("su.lianjia.com"), "苏州");
   assert.equal(city("sz.lianjia.com"), "深圳");
   assert.notEqual(city("unknown.5i5j.com"), city("unknown.lianjia.com"));
 });
 
-await test("only rental lists on a supported city host can be opened", () => {
+test("only rental lists on a supported city host can be opened", () => {
   assert.equal(platformFor(new URL("https://sh.5i5j.com/zufang/subway/"))?.id, "5i5j");
   assert.equal(platformFor(new URL("https://sh.lianjia.com/zufang/pg3/"))?.id, "lianjia");
   for (const url of [
@@ -37,7 +37,7 @@ await test("only rental lists on a supported city host can be opened", () => {
   }
 });
 
-await test("validate detail links and keep non-monthly prices unknown", () => {
+test("validate detail links and keep non-monthly prices unknown", () => {
   const page = new URL("https://bj.lianjia.com/zufang/");
   const site = platformFor(page);
   assert.ok(site);
@@ -64,7 +64,7 @@ await test("validate detail links and keep non-monthly prices unknown", () => {
   }
 });
 
-await test("deduplicate by listing URL and apply the monthly budget and keyword together", () => {
+test("deduplicate by listing URL and apply the monthly budget and keyword together", () => {
   const listing = {
     platform: "lianjia",
     city: "北京",

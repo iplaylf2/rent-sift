@@ -5,12 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
-import test from "node:test";
 
 import { Catalog } from "@rent-sift/catalog";
 import { platforms } from "@rent-sift/rentals";
+import { test } from "vitest";
 
-await test(
+test(
   "MCP exposes the registry and validates requests before launching Chromium",
   {
     timeout: 10000,
@@ -19,10 +19,13 @@ await test(
     using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-mcp-"));
     const path = join(dir.path, "rentals.sqlite3");
     const child = spawn(process.execPath, ["src/main.ts"], {
+      cwd: new URL("../", import.meta.url),
       stdio: ["pipe", "pipe", "inherit"],
       env: { ...process.env, RENT_SIFT_DATA_DIR: dir.path },
     });
-    t.after(() => child.kill());
+    t.onTestFinished(() => {
+      child.kill();
+    });
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
 
     let requestId = 0;
@@ -74,10 +77,11 @@ await test(
     assert.equal(summary.structuredContent.metrics.median, 3100);
     assert.ok(!JSON.stringify(summary).includes("仅限本地查看"));
     assert.ok(!JSON.stringify(summary).includes("/zufang/101.html"));
-    assert.equal(
-      (await call("analyze_rentals", { city: "北京" })).structuredContent.metrics.total,
-      0,
-    );
+    writer.exec("COMMIT");
+    assert.equal((await call("analyze_rentals")).structuredContent.metrics.median, 2800);
+    const other = await call("analyze_rentals", { city: "北京" });
+    assert.equal(other.structuredContent.metrics.total, 0);
+    assert.deepEqual(other.structuredContent.cities, []);
     assert.equal((await call("close_browser")).structuredContent.closed, true);
     child.stdin.end();
   },

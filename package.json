@@ -8,21 +8,30 @@
     "lint": "oxlint --deny-warnings --format=agent",
     "lint:fix": "oxlint --fix --format=agent",
     "fix": "pnpm lint:fix && pnpm format",
-    "check": "pnpm lint && pnpm format:check && moon run :typecheck :test",
-    "test": "moon run :test",
-    "test:browser": "moon run :test-browser",
+    "knip": "knip --no-progress",
+    "deps": "depcruise --config .dependency-cruiser.ts apps packages",
+    "check:deps": "pnpm knip && pnpm knip --production && pnpm deps",
+    "check": "pnpm lint && pnpm format:check && pnpm check:deps && tsc --noEmit && moon run :typecheck :test",
+    "test": "vitest run --project unit",
+    "test:watch": "vitest --project unit",
+    "test:browser": "vitest run --project integration",
+    "build": "moon run client:build",
     "browser:install": "pnpm --filter @rent-sift/client exec patchright install chromium",
-    "desktop": "node apps/client/scripts/ui.ts && node --env-file-if-exists=.env.local apps/client/src/desktop.ts",
+    "desktop": "pnpm build && node --env-file-if-exists=.env.local apps/client/src/desktop.ts",
     "bundle": "node apps/client/scripts/bundle.ts",
     "mcp": "node --env-file-if-exists=.env.local apps/client/src/main.ts"
   },
   "devDependencies": {
     "@moonrepo/cli": "2.6.10",
     "@types/node": "26.6.12",
+    "dependency-cruiser": "18.9.1",
+    "knip": "6.59.0",
     "oxfmt": "0.84.0",
     "oxlint": "1.99.0",
     "oxlint-tsgolint": "7.1.2000",
-    "typescript": "7.1.2"
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
   },
   "devEngines": {
     "runtime": {
