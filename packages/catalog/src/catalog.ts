@@ -173,7 +173,7 @@ export class Catalog {
     // A read-only client can open a catalog before the first writer upgrades it.
     if (this.#version() === 1) return null;
     const row = this.#db.prepare("SELECT data FROM preferences WHERE id = 1").get();
-    return row ? preferences.parse(JSON.parse(String(row.data))) : null;
+    return row ? preferences.assert(JSON.parse(String(row.data))) : null;
   }
 
   setPreferences(value: Preferences | null) {
@@ -184,7 +184,7 @@ export class Catalog {
     this.#db
       .prepare(`INSERT INTO preferences(id, data) VALUES (1, ?)
       ON CONFLICT(id) DO UPDATE SET data=excluded.data`)
-      .run(JSON.stringify(preferences.parse(value)));
+      .run(JSON.stringify(preferences.assert(value)));
   }
 
   blockedUntil(platform: string) {
@@ -258,7 +258,7 @@ export class Catalog {
   }
 
   history(url: string): rows.History {
-    return rows.prices.parse(
+    return rows.prices.assert(
       this.#db.prepare("SELECT seen, rent FROM price WHERE url = ? ORDER BY id").all(url),
     );
   }
@@ -303,7 +303,7 @@ export class Catalog {
         : `(SELECT *, rental_type(title || ' ' || details) AS rentalType,
            bedrooms(title || ' ' || details) AS bedrooms FROM current_listing)`;
     const from = `FROM ${source} ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""}`;
-    const metrics = rows.metrics.parse(
+    const metrics = rows.metrics.assert(
       this.#db
         .prepare(`SELECT count(*) total, count(DISTINCT city) cityCount, count(monthlyRent) priced,
         median(monthlyRent) median, min(monthlyRent) lowest, max(monthlyRent) highest,
@@ -311,7 +311,7 @@ export class Catalog {
         max(lastSeen) latest ${from}`)
         .get(...values),
     );
-    const sources = rows.sources.parse(
+    const sources = rows.sources.assert(
       this.#db
         .prepare(`SELECT platform, count(*) total, median(monthlyRent) median
         ${from} GROUP BY platform ORDER BY total DESC, platform`)
@@ -319,7 +319,7 @@ export class Catalog {
     );
     const spread = (metrics.highest ?? 0) - (metrics.lowest ?? 0);
     const step = Math.max(500, Math.ceil(spread / 5000) * 500);
-    const buckets = rows.buckets.parse(
+    const buckets = rows.buckets.assert(
       this.#db
         .prepare(`SELECT CAST(monthlyRent / ? AS INTEGER) * ? AS start,
         count(*) total ${from} GROUP BY start HAVING start IS NOT NULL ORDER BY start`)
@@ -345,7 +345,7 @@ export class Catalog {
       const { from, values, stats } = this.#summary(query);
       const pageCount = Math.max(1, Math.ceil(stats.metrics.total / pageSize));
       const page = Math.min(pageCount, Math.max(1, query.page ?? 1));
-      const items = rows.listings.parse(
+      const items = rows.listings.assert(
         this.#db
           .prepare(`SELECT * ${from} ORDER BY ${orders[query.order ?? "recent"]}
         LIMIT ? OFFSET ?`)

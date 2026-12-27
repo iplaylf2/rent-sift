@@ -1,4 +1,5 @@
-import { type Platform, matchesList, parseListing } from "@rent-sift/platforms";
+import { type Platform, matchesList } from "@rent-sift/platforms";
+import { parseListing } from "@rent-sift/platforms/listings";
 import type { Listing } from "@rent-sift/rentals";
 import type { Page } from "patchright";
 

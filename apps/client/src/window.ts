@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { Catalog } from "@rent-sift/catalog";
+import { TraversalError } from "arktype";
 import { chromium } from "patchright";
-import * as z from "zod";
 
 import { RentalBrowser } from "./browser.ts";
 import { dispatcher } from "./commands.ts";
@@ -110,7 +110,7 @@ export async function openDesktop(
       return route.fulfill({ json: result });
     } catch (error) {
       const message =
-        error instanceof z.ZodError
+        error instanceof TraversalError
           ? "请输入有效的列表地址或筛选条件。"
           : error instanceof Error
             ? error.message

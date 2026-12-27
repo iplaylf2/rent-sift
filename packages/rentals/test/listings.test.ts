@@ -14,7 +14,7 @@ const home: Rental = {
 };
 
 test("matching uses structured facts without requiring a platform, URL or destination keywords", () => {
-  const { filters } = preferences.parse({
+  const { filters } = preferences.assert({
     filters: { city: "示例市", rentalType: "整租", bedrooms: 2, minRent: 4100, maxRent: 4100 },
     publicTransit: [{ destination: "中央公园" }],
   });
@@ -34,8 +34,8 @@ test("matching uses structured facts without requiring a platform, URL or destin
 });
 
 test("sifting deduplicates one source link and preserves separate offers for the same home", () => {
-  const a = listing.parse({ ...home, platform: "a", url: "https://a.invalid/item/1" });
-  const b = listing.parse({
+  const a = listing.assert({ ...home, platform: "a", url: "https://a.invalid/item/1" });
+  const b = listing.assert({
     ...home,
     platform: "b",
     url: "https://b.invalid/item/1",
@@ -45,7 +45,35 @@ test("sifting deduplicates one source link and preserves separate offers for the
   assert.ok(matches(a, { keyword: "花园" }));
   assert.ok(matches(b, { keyword: "南向" }));
   assert.equal(matches(a, { keyword: "北向" }), false);
-  assert.equal(listing.safeParse({ ...a, bedrooms: -1 }).success, false);
+  assert.equal(listing.allows({ ...a, bedrooms: -1 }), false);
+  assert.equal(listing.allows({ ...a, url: "http://a.invalid/1" }), false);
+  assert.equal(listing.allows({ ...a, monthlyRent: Infinity }), false);
+  assert.equal(listing.allows({ ...a, extra: true }), false);
+});
+
+test("preferences normalize text and reject invalid nested fields and ranges", () => {
+  assert.deepEqual(
+    preferences.assert({
+      filters: { city: "  示例城 ", keyword: " 电梯 " },
+      publicTransit: [{ destination: " 中心站 ", maxTransfers: 0 }],
+      notes: " 朝南 ",
+    }),
+    {
+      filters: { city: "示例城", keyword: "电梯" },
+      publicTransit: [{ destination: "中心站", maxTransfers: 0 }],
+      notes: "朝南",
+    },
+  );
+  for (const value of [
+    { filters: [], notes: "示例" },
+    { filters: { bedrooms: Number.MAX_SAFE_INTEGER + 1 } },
+    { filters: { minRent: 4000, maxRent: 3900 } },
+    { filters: {}, publicTransit: [] },
+    { filters: {}, publicTransit: [{ destination: "   " }] },
+    { filters: {}, publicTransit: [{ destination: "中心站", extra: true }] },
+    { filters: {}, notes: "   " },
+  ])
+    assert.throws(() => preferences.assert(value));
 });
 
 test("free text normalization keeps conflicting and missing facts unknown", () => {

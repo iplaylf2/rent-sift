@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
-import { parseListing, platformFor, platforms } from "@rent-sift/platforms";
+import { platformFor, platforms } from "@rent-sift/platforms";
+import { parseListing } from "@rent-sift/platforms/listings";
 import { test } from "vitest";
 
 test("platform examples resolve to distinct registered platforms", () => {

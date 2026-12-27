@@ -128,6 +128,8 @@ test("filters keep focus and update the list and chart together", async () => {
     await page.getByLabel("平台", { exact: true }).selectOption("lianjia");
     await median.getByText(/3,200/).waitFor();
     assert.equal(await page.locator("tbody tr").count(), 1);
+    await page.getByLabel("平台", { exact: true }).selectOption("");
+    await median.getByText(/3,500/).waitFor();
     await page.getByLabel("城市").selectOption("北京");
     await page.getByRole("button", { name: "查看全部" }).click();
     await median.getByText(/3,800/).waitFor();
@@ -167,6 +169,9 @@ test("the window rejects unknown commands and invalid parameters before changing
       { action: "star", params: { url, starred: "yes" } },
       { action: "remove", params: { url, extra: true } },
       { action: "remove", params: { url }, extra: true },
+      { action: "search", params: { minRent: 4000, maxRent: 3000 } },
+      { action: "search", params: { order: "invalid" } },
+      { action: "close", params: [] },
     ]) {
       const status = await page.evaluate(
         async (input) =>

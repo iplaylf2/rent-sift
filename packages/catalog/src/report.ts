@@ -1,22 +1,24 @@
 import { listing } from "@rent-sift/rentals";
-import * as z from "zod";
+import { type } from "arktype";
 
 // SQLite returns untyped rows. Validate the query projections before exposing them to either client.
-const rent = listing.shape.monthlyRent;
-const count = z.int().nonnegative();
+const rent = listing.get("monthlyRent");
+const integer = type("number.integer & number.safe");
+const count = type("number.integer >= 0 & number.safe");
+
 export const listings = listing
-  .extend({
-    firstSeen: z.int(),
-    lastSeen: z.int(),
-    starred: z.literal([0, 1]),
+  .merge({
+    "+": "reject",
+    firstSeen: integer,
+    lastSeen: integer,
+    starred: "0 | 1",
     previousRent: rent,
   })
   .array();
 
-const price = z.strictObject({ seen: z.int(), rent });
-export const prices = price.array();
-
-export const metrics = z.strictObject({
+export const prices = type({ "+": "reject", seen: integer, rent }).array();
+export const metrics = type({
+  "+": "reject",
   total: count,
   cityCount: count,
   priced: count,
@@ -24,19 +26,24 @@ export const metrics = z.strictObject({
   lowest: rent,
   highest: rent,
   reductions: count,
-  latest: z.int().nullable(),
+  latest: integer.or("null"),
 });
-export const sources = z.strictObject({ platform: z.string(), total: count, median: rent }).array();
-export const buckets = z.strictObject({ start: count, total: count }).array();
+export const sources = type({
+  "+": "reject",
+  platform: "string",
+  total: count,
+  median: rent,
+}).array();
+export const buckets = type({ "+": "reject", start: count, total: count }).array();
 
-export type History = z.output<typeof prices>;
+export type History = typeof prices.infer;
 
 export type Report = {
-  metrics: z.output<typeof metrics>;
-  sources: z.output<typeof sources>;
-  buckets: z.output<typeof buckets>;
+  metrics: typeof metrics.infer;
+  sources: typeof sources.infer;
+  buckets: typeof buckets.infer;
   step: number;
-  items: z.output<typeof listings>;
+  items: typeof listings.infer;
   cities: string[];
   page: number;
   pageCount: number;

@@ -10,6 +10,6 @@
   },
   "dependencies": {
     "@rent-sift/rentals": "workspace:*",
-    "zod": "4.6.7"
+    "arktype": "3.0.11"
   }
 }

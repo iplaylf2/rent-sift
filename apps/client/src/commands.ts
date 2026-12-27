@@ -1,8 +1,8 @@
 import type { History, Report } from "@rent-sift/catalog/report";
-import { filters, type Preferences } from "@rent-sift/rentals";
-import * as z from "zod";
+import { checkFilters, filters, type Preferences } from "@rent-sift/rentals";
+import { type } from "arktype";
 
-import { analysisFilters } from "./filters.ts";
+import { analysisFields } from "./filters.ts";
 
 export type PageReport = {
   platform: string;
@@ -11,18 +11,20 @@ export type PageReport = {
   retryAfterSeconds?: number;
 };
 
-const byUrl = z.strictObject({ url: z.url() });
-const empty = z.strictObject({});
+const byUrl = type({ "+": "reject", url: "string.url" });
 const params = {
-  search: analysisFilters.safeExtend({
-    order: z.enum(["recent", "low", "high"]).optional(),
-    page: z.int().positive().optional(),
-  }),
-  star: byUrl.extend({ starred: z.boolean() }),
+  search: analysisFields
+    .merge({
+      "+": "reject",
+      "order?": "'recent' | 'low' | 'high'",
+      "page?": "number.integer > 0 & number.safe",
+    })
+    .narrow(checkFilters),
+  star: byUrl.merge({ "+": "reject", starred: "boolean" }),
   history: byUrl,
   remove: byUrl,
-  demo: z.strictObject({ enabled: z.boolean() }),
-  close: empty,
+  demo: type({ "+": "reject", enabled: "boolean" }),
+  close: type({ "+": "reject" }),
   open: byUrl,
   collect: filters,
 };
@@ -40,7 +42,7 @@ type Results = {
 
 export type Desktop = {
   [K in keyof typeof params]: {
-    params: z.output<(typeof params)[K]>;
+    params: (typeof params)[K]["infer"];
     result: Results[K];
   };
 };
@@ -49,15 +51,19 @@ type Handlers = {
   [K in keyof Desktop]: (input: Desktop[K]["params"]) => Results[K] | Promise<Results[K]>;
 };
 
-const schemas: { [K in keyof Desktop]: { parse(raw: unknown): Desktop[K]["params"] } } = params;
-const request = z.strictObject({ action: z.keyof(z.object(params)), params: z.unknown() });
+const schemas: { [K in keyof Desktop]: { assert(raw: unknown): Desktop[K]["params"] } } = params;
+const request = type({
+  "+": "reject",
+  action: type(params).keyof(),
+  params: type("object").narrow((input) => !Array.isArray(input)),
+});
 
 export function dispatcher(handlers: Handlers) {
   function invoke<K extends keyof Desktop>(key: K, raw: unknown) {
-    return handlers[key](schemas[key].parse(raw));
+    return handlers[key](schemas[key].assert(raw));
   }
   return (body: unknown) => {
-    const { action, params: input } = request.parse(body);
+    const { action, params: input } = request.assert(body);
     return invoke(action, input);
   };
 }

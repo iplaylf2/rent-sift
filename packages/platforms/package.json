@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/platforms.ts"
+    ".": "./src/platforms.ts",
+    "./listings": "./src/listings.ts"
   },
   "dependencies": {
     "@rent-sift/rentals": "workspace:*"

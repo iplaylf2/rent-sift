@@ -78,9 +78,8 @@ function App() {
   const [capture, setCapture] = createSignal(false);
   const [error, setError] = createSignal("");
   const report = createDeferred(() => {
-    const filters = query();
-    const keyword = filters.keyword?.trim() || undefined;
-    return call("search", { ...filters, keyword });
+    const { keyword, ...filters } = query();
+    return call("search", keyword?.trim() ? { ...filters, keyword } : filters);
   });
   const reload = () => {
     refresh(report).catch((reason) => setError(errorText(reason)));
@@ -90,8 +89,13 @@ function App() {
     return () => window.removeEventListener("focus", reload);
   });
 
-  function filter(changes: Query) {
-    setQuery((current) => ({ ...current, page: 1, ...changes }));
+  function filter<K extends keyof Query>(key: K, value: Query[K]) {
+    setQuery((current) => {
+      const next: Query = { ...current, page: 1 };
+      if (value === undefined) delete next[key];
+      else next[key] = value;
+      return next;
+    });
   }
   async function demo(enabled: boolean) {
     try {
@@ -129,7 +133,14 @@ function App() {
                 <button
                   type="button"
                   class={mode() === key ? "active" : ""}
-                  onClick={() => filter({ starred: key === "starred", reduced: key === "reduced" })}
+                  onClick={() =>
+                    setQuery((current) => ({
+                      ...current,
+                      page: 1,
+                      starred: key === "starred",
+                      reduced: key === "reduced",
+                    }))
+                  }
                 >
                   <Icon />
                   {name}
@@ -209,7 +220,7 @@ function App() {
                   label="城市"
                   icon={<MapPin />}
                   value={query().city}
-                  onChange={(city) => filter({ city: city || undefined })}
+                  onChange={(city) => filter("city", city || undefined)}
                 >
                   <option value="">全部城市</option>
                   <For each={report().cities}>{(id) => <option value={id}>{id}</option>}</For>
@@ -218,7 +229,7 @@ function App() {
                   label="平台"
                   icon={<Building2 />}
                   value={query().platform}
-                  onChange={(platform) => filter({ platform: platform || undefined })}
+                  onChange={(platform) => filter("platform", platform || undefined)}
                 >
                   <option value="">全部平台</option>
                   <For each={platforms}>
@@ -234,12 +245,12 @@ function App() {
                     value={query().maxRent ?? ""}
                     placeholder="月租上限"
                     onInput={(e) =>
-                      filter({
-                        maxRent:
-                          e.currentTarget.valueAsNumber > 0
-                            ? e.currentTarget.valueAsNumber
-                            : undefined,
-                      })
+                      filter(
+                        "maxRent",
+                        e.currentTarget.valueAsNumber > 0
+                          ? e.currentTarget.valueAsNumber
+                          : undefined,
+                      )
                     }
                   />
                   <span>元</span>
@@ -270,7 +281,7 @@ function App() {
                       type="search"
                       placeholder="搜索小区、地铁、户型…"
                       value={query().keyword ?? ""}
-                      onInput={(e) => filter({ keyword: e.currentTarget.value || undefined })}
+                      onInput={(e) => filter("keyword", e.currentTarget.value || undefined)}
                     />
                   </label>
                   <Select
@@ -279,7 +290,7 @@ function App() {
                     value={query().order ?? "recent"}
                     onChange={(order) => {
                       if (order === "recent" || order === "low" || order === "high")
-                        filter({ order });
+                        filter("order", order);
                     }}
                   >
                     <option value="recent">最近采集</option>
@@ -360,7 +371,7 @@ function App() {
                       type="button"
                       class="icon"
                       disabled={report().page === 1}
-                      onClick={() => filter({ page: report().page - 1 })}
+                      onClick={() => filter("page", report().page - 1)}
                       aria-label="上一页"
                     >
                       <ChevronLeft />
@@ -370,7 +381,7 @@ function App() {
                       type="button"
                       class="icon"
                       disabled={report().page === report().pageCount}
-                      onClick={() => filter({ page: report().page + 1 })}
+                      onClick={() => filter("page", report().page + 1)}
                       aria-label="下一页"
                     >
                       <ChevronRight />

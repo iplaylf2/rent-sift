@@ -45,6 +45,20 @@ test(
       clientInfo: { name: "rent-sift-test", version: "1.0.0" },
     });
     child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+    const { tools } = await request("tools/list", {});
+    function schema(name: string) {
+      return tools.find((tool: { name: string }) => tool.name === name).inputSchema;
+    }
+    const collect = schema("collect_rentals");
+    assert.equal(collect.additionalProperties, false);
+    assert.equal(collect.properties.save.default, true);
+    assert.equal(collect.properties.usePreferences.default, true);
+    assert.equal(collect.properties.bedrooms.type, "integer");
+    assert.match(collect.properties.city.description, /城市/);
+    const open = schema("open_rentals");
+    assert.equal(open.properties.login.default, false);
+    assert.equal(open.properties.url.format, "uri");
+    assert.deepEqual(open.required, ["url"]);
     const call = (name: string, args = {}) => request("tools/call", { name, arguments: args });
     const sites = await call("list_platforms");
     assert.deepEqual(
@@ -57,6 +71,9 @@ test(
     );
     const invalid = await call("collect_rentals", { maxRent: -1 });
     assert.match(invalid.content[0].text, /maxRent/);
+    for (const query of [{ minRent: 5000, maxRent: 4000 }, { bedrooms: 1.5 }, { extra: true }]) {
+      assert.equal((await call("analyze_rentals", query)).isError, true);
+    }
     const unopened = await call("collect_rentals");
     assert.match(unopened.content[0].text, /请先打开/);
     assert.equal((await call("analyze_rentals")).structuredContent.metrics.total, 0);

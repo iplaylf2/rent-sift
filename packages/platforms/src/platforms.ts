@@ -1,4 +1,4 @@
-import { type Listing, type Rental, listing } from "@rent-sift/rentals";
+import type { Rental } from "@rent-sift/rentals";
 import { bedroomCount, rentalType } from "@rent-sift/rentals/text";
 
 export interface Platform {
@@ -104,30 +104,11 @@ export function platformFor(url: URL) {
   return platforms.find((site) => matchesList(site, url));
 }
 
-interface Card {
+export interface Card {
   href: string;
   title: string;
   price: string;
   details: string;
-}
-
-export function parseListing(site: Platform, page: URL, card: Card): Listing | undefined {
-  if (!matchesList(site, page)) return undefined;
-  const detail = URL.parse(card.href, page);
-  if (
-    !detail ||
-    detail.origin !== page.origin ||
-    detail.username ||
-    detail.password ||
-    !site.detailPath.test(detail.pathname)
-  ) {
-    return undefined;
-  }
-
-  const rental = site.readCard(card, site.city(detail));
-  if (!rental) return undefined;
-  return listing.safeParse({ ...rental, platform: site.id, url: detail.origin + detail.pathname })
-    .data;
 }
 
 function readTextCard(card: Card, city: string): Rental | undefined {

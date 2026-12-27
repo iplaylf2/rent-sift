@@ -7,6 +7,6 @@
     "./text": "./src/text.ts"
   },
   "dependencies": {
-    "zod": "4.6.7"
+    "arktype": "3.0.11"
   }
 }
