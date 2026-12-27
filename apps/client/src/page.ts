@@ -28,7 +28,8 @@ export async function inspect(
   if (platformFor(url) !== site) return { report: handoff(platform), listings: [] };
 
   const snapshot = await page.evaluate(
-    ({ selectors, collect, expectedUrl }) => {
+    ({ selectors, readCards, expectedUrl }) => {
+      // oxlint-disable-next-line unicorn/consistent-function-scoping -- Patchright serializes this callback into the page.
       function visible(node: HTMLElement) {
         if (!node.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
           return false;
@@ -37,7 +38,7 @@ export async function inspect(
       }
       function visibleText(node: HTMLElement | null) {
         if (!node || !visible(node)) return "";
-        // biome-ignore lint/performance/useDomNodeTextContent: Exclude text hidden by the site.
+        // innerText excludes text hidden by the site.
         return node.innerText;
       }
 
@@ -67,7 +68,7 @@ export async function inspect(
         return null;
       }
 
-      if (!collect) return [];
+      if (!readCards) return [];
       return Array.from(document.querySelectorAll<HTMLElement>(selectors.card))
         .filter(visible)
         .map((card) => {
@@ -82,7 +83,7 @@ export async function inspect(
           };
         });
     },
-    { selectors: site.selectors, collect, expectedUrl: url.href },
+    { selectors: site.selectors, readCards: collect, expectedUrl: url.href },
   );
 
   if (!snapshot || page.url() !== url.href) return { report: handoff(platform), listings: [] };

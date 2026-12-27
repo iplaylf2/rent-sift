@@ -5,6 +5,7 @@ import { mkdtempDisposableSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+
 import { Catalog } from "@rent-sift/catalog";
 
 function listing(id: number, monthlyRent: number | null) {
@@ -18,7 +19,7 @@ function listing(id: number, monthlyRent: number | null) {
   };
 }
 
-test("connections share a durable catalog, preserve stars and record price transitions only", () => {
+await test("connections share a durable catalog, preserve stars and record price transitions only", () => {
   using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-"));
   const path = join(dir.path, "catalog.sqlite3");
   const record = listing(1, 3600);
@@ -50,7 +51,7 @@ test("connections share a durable catalog, preserve stars and record price trans
   assert.equal(reopened.search().metrics.total, 0);
 });
 
-test("aggregates share filter scope, exclude unknown prices and treat search text literally", () => {
+await test("aggregates share filter scope, exclude unknown prices and treat search text literally", () => {
   using db = new Catalog(":memory:");
   db.save([
     listing(1, 3800),
@@ -85,7 +86,7 @@ test("aggregates share filter scope, exclude unknown prices and treat search tex
   assert.equal(db.search({ minRent: 10000 }).metrics.median, null);
 });
 
-test("one invalid row rolls back the batch, while pagination leaves totals intact", () => {
+await test("one invalid row rolls back the batch, while pagination leaves totals intact", () => {
   using db = new Catalog(":memory:");
   assert.throws(() => db.save([listing(1, 8000), listing(2, -10)]));
   assert.equal(db.search().metrics.total, 0);
@@ -97,7 +98,7 @@ test("one invalid row rolls back the batch, while pagination leaves totals intac
   assert.equal(report.items.at(-1)?.monthlyRent, 1000);
 });
 
-test("desktop and MCP reserve navigation and share the longest cooldown per platform", () => {
+await test("desktop and MCP reserve navigation and share the longest cooldown per platform", () => {
   using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-"));
   const path = join(dir.path, "catalog.sqlite3");
   using desktop = new Catalog(path);
@@ -113,12 +114,15 @@ test("desktop and MCP reserve navigation and share the longest cooldown per plat
   assert.equal(mcp.search().metrics.total, 0);
 });
 
-test("independent processes racing to create the same file all retain their writes", {
-  timeout: 15000,
-}, async (t) => {
-  using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-"));
-  const path = join(dir.path, "catalog.sqlite3");
-  const script = `
+await test(
+  "independent processes racing to create the same file all retain their writes",
+  {
+    timeout: 15000,
+  },
+  async (t) => {
+    using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-"));
+    const path = join(dir.path, "catalog.sqlite3");
+    const script = `
     import { Catalog } from "@rent-sift/catalog";
     console.log("ready");
     for await (const _ of process.stdin) {
@@ -126,22 +130,23 @@ test("independent processes racing to create the same file all retain their writ
       db.save([JSON.parse(process.argv[2])]);
     }
   `;
-  const writers = Array.from({ length: 4 }, (_, id) => {
-    const child = spawn(
-      process.execPath,
-      ["--input-type=module", "-e", script, path, JSON.stringify(listing(id, 3200))],
-      {
-        cwd: new URL("../", import.meta.url),
-        stdio: ["pipe", "pipe", "inherit"],
-      },
-    );
-    t.after(() => child.kill());
-    return { child, ready: once(child.stdout, "data"), done: once(child, "close") };
-  });
-  await Promise.all(writers.map((writer) => writer.ready));
-  for (const { child } of writers) child.stdin.end("start");
-  const exits = await Promise.all(writers.map((writer) => writer.done));
-  for (const [code] of exits) assert.equal(code, 0);
-  using db = new Catalog(path);
-  assert.equal(db.search().metrics.total, writers.length);
-});
+    const writers = Array.from({ length: 4 }, (_, id) => {
+      const child = spawn(
+        process.execPath,
+        ["--input-type=module", "-e", script, path, JSON.stringify(listing(id, 3200))],
+        {
+          cwd: new URL("../", import.meta.url),
+          stdio: ["pipe", "pipe", "inherit"],
+        },
+      );
+      t.after(() => child.kill());
+      return { child, ready: once(child.stdout, "data"), done: once(child, "close") };
+    });
+    await Promise.all(writers.map((writer) => writer.ready));
+    for (const { child } of writers) child.stdin.end("start");
+    const exits = await Promise.all(writers.map((writer) => writer.done));
+    for (const [code] of exits) assert.equal(code, 0);
+    using db = new Catalog(path);
+    assert.equal(db.search().metrics.total, writers.length);
+  },
+);

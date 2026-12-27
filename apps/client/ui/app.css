@@ -650,6 +650,10 @@ dialog .big {
   flex: 1;
 }
 .notice,
+.notice > span {
+  display: block;
+}
+.notice,
 [role="alert"] {
   background: #f5f3ff;
   color: #6246ca;

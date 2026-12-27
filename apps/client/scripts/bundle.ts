@@ -61,11 +61,11 @@ cpSync(join(compiled, "apps/client/src"), stage, { recursive: true });
 writeFileSync(join(stage, "package.json"), JSON.stringify({ type: "module", private: true }));
 for (const folder of readdirSync(join(compiled, "packages"))) {
   const {
-    name,
+    name: packageName,
     type,
     exports: entry,
   } = JSON.parse(readFileSync(join("packages", folder, "package.json"), "utf8"));
-  const target = join(modules, name);
+  const target = join(modules, packageName);
   cpSync(join(compiled, "packages", folder, "src"), target, { recursive: true });
   writeFileSync(
     join(target, "package.json"),
@@ -130,7 +130,7 @@ const response = execFileSync(command, args, {
   encoding: "utf8",
 });
 assert.equal(JSON.parse(response).result.serverInfo.name, "rent-sift");
-for (const file of ["index.html", "app.js", "app.css"])
+for (const file of ["index.html", "app.js", "app.css", "licenses.md"])
   assert.ok(existsSync(join(unpacked, "ui", file)));
 execFileSync(
   command,

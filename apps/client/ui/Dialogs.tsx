@@ -1,34 +1,30 @@
+import { Check, Copy, Trash2, X } from "@lucide/solid";
 import type { PricePoint, SavedListing } from "@rent-sift/catalog";
 import { platforms } from "@rent-sift/rentals";
-import { Check, Copy, Trash2, X } from "lucide-preact";
-import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { createMemo, createSignal, For, Loading, onSettled, type Element } from "solid-js";
+
 import type { PageReport } from "../src/page.ts";
 import { call, date, errorText, money, platformName } from "./client.ts";
 import { Change } from "./Overview.tsx";
 
-function Dialog({
-  title,
-  onClose,
-  children,
-}: {
-  title: string;
-  onClose: () => void;
-  children: ComponentChildren;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    ref.current?.showModal();
-  }, []);
+function Dialog(props: { title: string; onClose: () => void; children: Element }) {
+  let dialog: HTMLDialogElement | undefined;
+  onSettled(() => dialog?.showModal());
   return (
-    <dialog ref={ref} onCancel={onClose} aria-label={title}>
+    <dialog
+      ref={(element) => {
+        dialog = element;
+      }}
+      onCancel={() => props.onClose()}
+      aria-label={props.title}
+    >
       <div class="spread">
-        <h2>{title}</h2>
-        <button type="button" class="icon" aria-label="关闭" onClick={onClose}>
+        <h2>{props.title}</h2>
+        <button type="button" class="icon" aria-label="关闭" onClick={() => props.onClose()}>
           <X />
         </button>
       </div>
-      {children}
+      {props.children}
     </dialog>
   );
 }
@@ -41,15 +37,15 @@ function guidance(report: PageReport) {
   return report.message;
 }
 
-export function Capture({ onClose, refresh }: { onClose: () => void; refresh: () => void }) {
-  const [url, setUrl] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [messages, setMessages] = useState<string[]>([]);
+export function Capture(props: { onClose: () => void; refresh: () => void }) {
+  const [url, setUrl] = createSignal("");
+  const [busy, setBusy] = createSignal(false);
+  const [messages, setMessages] = createSignal<string[]>([]);
   async function run(action: "open" | "collect" | "close") {
     setBusy(true);
     try {
       if (action === "open") {
-        const result = await call<PageReport>({ action, url: url.trim() });
+        const result = await call<PageReport>({ action, url: url().trim() });
         setMessages([guidance(result)]);
       } else if (action === "collect") {
         const { pages, saved } = await call<{ pages: PageReport[]; saved: number }>({ action });
@@ -59,7 +55,7 @@ export function Capture({ onClose, refresh }: { onClose: () => void; refresh: ()
             .filter((p) => p.state !== "ready")
             .map((p) => `${platformName(p.platform)} · ${guidance(p)}`),
         ]);
-        refresh();
+        props.refresh();
       } else {
         await call({ action });
         setMessages(["采集窗口已关闭。"]);
@@ -71,15 +67,17 @@ export function Capture({ onClose, refresh }: { onClose: () => void; refresh: ()
     }
   }
   return (
-    <Dialog title="采集房源" onClose={onClose}>
+    <Dialog title="采集房源" onClose={props.onClose}>
       <p>粘贴目标城市的租房列表网址，或选择示例地址。</p>
       <div class="examples">
-        {platforms.map((p) => (
-          <button type="button" key={p.id} onClick={() => setUrl(p.example)}>
-            <i class={`dot ${p.id}`} />
-            {platformName(p.id)} · {p.city(new URL(p.example))}
-          </button>
-        ))}
+        <For each={platforms}>
+          {(p) => (
+            <button type="button" onClick={() => setUrl(p.example)}>
+              <i class={`dot ${p.id}`} />
+              {platformName(p.id)} · {p.city(new URL(p.example))}
+            </button>
+          )}
+        </For>
       </div>
       <form
         class="entry"
@@ -91,110 +89,106 @@ export function Capture({ onClose, refresh }: { onClose: () => void; refresh: ()
         <input
           type="url"
           aria-label="列表网址"
-          value={url}
+          value={url()}
           onInput={(e) => setUrl(e.currentTarget.value)}
           required
           placeholder="https://…"
         />
-        <button class="primary" disabled={busy || !url.trim()} type="submit">
+        <button class="primary" disabled={busy() || !url().trim()} type="submit">
           打开列表
         </button>
       </form>
       <p>
         在采集窗口中完成验证、调整筛选条件，回到这里保存已打开的列表。登录和验证码只在原网站填写。
       </p>
-      {messages.length > 0 && (
-        <div class="notice" role="status">
-          {messages.map((m, i) => (
-            <div key={i}>{m}</div>
-          ))}
-        </div>
+      {messages().length > 0 && (
+        <output class="notice">
+          <For each={messages()}>{(message) => <span>{message}</span>}</For>
+        </output>
       )}
       <div class="actions">
-        <button type="button" disabled={busy} onClick={() => run("close")}>
+        <button type="button" disabled={busy()} onClick={() => void run("close")}>
           结束浏览
         </button>
-        <button type="button" class="primary" disabled={busy} onClick={() => run("collect")}>
-          {busy ? "处理中…" : "保存当前房源"}
+        <button type="button" class="primary" disabled={busy()} onClick={() => void run("collect")}>
+          {busy() ? "处理中…" : "保存当前房源"}
         </button>
       </div>
     </Dialog>
   );
 }
 
-export function Details({
-  item,
-  demo,
-  onClose,
-  refresh,
-}: {
+export function Details(props: {
   item: SavedListing;
   demo: boolean;
   onClose: () => void;
   refresh: () => void;
 }) {
-  const [history, setHistory] = useState<PricePoint[]>([]);
-  const [confirm, setConfirm] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [error, setError] = useState("");
-  const url = item.url;
-  useEffect(() => {
-    call<PricePoint[]>({ action: "history", url })
-      .then(setHistory)
-      .catch((e) => setError(errorText(e)));
-  }, [url]);
+  const [confirm, setConfirm] = createSignal(false);
+  const [copied, setCopied] = createSignal(false);
+  const [error, setError] = createSignal("");
+  const history = createMemo(() => call<PricePoint[]>({ action: "history", url: props.item.url }));
+
   async function remove() {
-    if (!confirm) return setConfirm(true);
+    if (!confirm()) {
+      setConfirm(true);
+      return;
+    }
     try {
-      await call({ action: "remove", url });
-      refresh();
-      onClose();
+      await call({ action: "remove", url: props.item.url });
+      props.refresh();
+      props.onClose();
     } catch (e) {
       setError(errorText(e));
     }
   }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(props.item.url);
+      setCopied(true);
+    } catch {
+      setError(props.item.url);
+    }
+  }
+
   return (
-    <Dialog title="房源详情" onClose={onClose}>
-      <h3>{item.title}</h3>
+    <Dialog title="房源详情" onClose={props.onClose}>
+      <h3>{props.item.title}</h3>
       <p>
-        {item.city} · {platformName(item.platform)} · {item.details}
+        {props.item.city} · {platformName(props.item.platform)} · {props.item.details}
       </p>
       <div class="big">
-        {money(item.monthlyRent)}
-        <small> / 月</small> <Change item={item} />
+        {money(props.item.monthlyRent)}
+        <small> / 月</small> <Change item={props.item} />
       </div>
       <p>
-        首次采集 {new Date(item.firstSeen).toLocaleDateString("zh-CN")} · 最近采集{" "}
-        {date(item.lastSeen)}
+        首次采集 {new Date(props.item.firstSeen).toLocaleDateString("zh-CN")} · 最近采集{" "}
+        {date(props.item.lastSeen)}
       </p>
       <h4>租金记录</h4>
       <div class="history">
-        {history.map((point) => (
-          <div class="spread" key={point.seen}>
-            <span>{new Date(point.seen).toLocaleString("zh-CN")}</span>
-            <b>{money(point.rent)}</b>
-          </div>
-        ))}
+        <Loading fallback="读取中…">
+          <For each={history()}>
+            {(point) => (
+              <div class="spread">
+                <span>{new Date(point.seen).toLocaleString("zh-CN")}</span>
+                <b>{money(point.rent)}</b>
+              </div>
+            )}
+          </For>
+        </Loading>
       </div>
-      {error && <p role="alert">{error}</p>}
+      {error() && <p role="alert">{error()}</p>}
       <div class="actions">
-        <button type="button" class="danger" onClick={remove}>
+        <button type="button" class="danger" onClick={() => void remove()}>
           <Trash2 />
-          {confirm ? "确认删除房源和租金记录" : "移出房源库"}
+          {confirm() ? "确认删除房源和租金记录" : "移出房源库"}
         </button>
-        {!demo && (
-          <button
-            type="button"
-            class="primary"
-            onClick={() =>
-              navigator.clipboard
-                .writeText(url)
-                .then(() => setCopied(true))
-                .catch(() => setError(url))
-            }
-          >
-            {copied ? <Check /> : <Copy />}
-            {copied ? "已复制" : "复制原始链接"}
+        {!props.demo && (
+          <button type="button" class="primary" onClick={() => void copy()}>
+            {copied() ? <Check /> : <Copy />}
+            {copied() ? "已复制" : "复制原始链接"}
           </button>
         )}
       </div>

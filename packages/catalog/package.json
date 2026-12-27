@@ -4,6 +4,7 @@
   "type": "module",
   "exports": "./src/catalog.ts",
   "dependencies": {
-    "@rent-sift/rentals": "workspace:*"
+    "@rent-sift/rentals": "workspace:*",
+    "zod": "4.6.7"
   }
 }

@@ -17,3 +17,10 @@ test-results/
 # Local rental data and journal files
 *.sqlite3
 *.sqlite3-*
+
+# Local preview images and distribution archives
+/docs/**/*.png
+/docs/**/*.jpg
+/docs/**/*.webp
+*.tar.gz
+*.zip

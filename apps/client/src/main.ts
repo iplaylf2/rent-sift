@@ -3,6 +3,7 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { Catalog } from "@rent-sift/catalog";
 import { platforms } from "@rent-sift/rentals";
 import * as z from "zod";
+
 import { RentalBrowser } from "./browser.ts";
 import { analysisFilters, filters } from "./filters.ts";
 
@@ -17,6 +18,7 @@ serveStdio(() => {
   const server = new McpServer({ name: "rent-sift", version: "0.1.0" });
   let db: Catalog | undefined;
   const browser = new RentalBrowser(() => (db ??= new Catalog()));
+  // oxlint-disable-next-line unicorn/prefer-add-event-listener -- MCP Protocol exposes only this callback.
   server.server.onclose = () => {
     browser
       .close()

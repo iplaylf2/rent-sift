@@ -50,10 +50,17 @@ pnpm desktop
 
 - [平台适配](packages/rentals/src/listings.ts) 管理域名、城市、列表和详情规则，解析月租并筛选。新增平台时注册条目并补充合成页面测试。
 - [本地房源库](packages/catalog/src/catalog.ts) 负责事务、租金历史、查询和平台冷却。数据库和桌面技术的取舍见[本地分析设计](docs/local-analysis.md)。
-- [桌面入口](apps/client/src/desktop.ts) 与 [MCP 服务](apps/client/src/main.ts) 复用同一套采集流程。模型调用、任务规划由外部客户端负责。
+- [SolidJS 2 桌面界面](apps/client/ui/app.tsx) 由 Vite 编译为本地静态资源。[桌面入口](apps/client/src/desktop.ts) 与 [MCP 服务](apps/client/src/main.ts) 复用同一套采集流程。模型调用、任务规划由外部客户端负责。
 - [moon](.moon/workspace.yml) 按项目依赖图调度任务。运行 `pnpm exec moon projects` 查看项目，或用 `pnpm exec moon run catalog:test` 单独测试房源库。分支与迭代约定见 [AGENTS.md](AGENTS.md)。
 
-`pnpm check` 执行格式、静态检查、类型检查和单元测试。`pnpm test:browser` 在无头 Chromium 中测试合成页面与桌面交互。支持自动安装系统依赖的 Linux 环境可运行 `pnpm browser:install --with-deps`。
+| 命令                | 用途                                                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm fix`          | 先用 Oxlint 安全修复，再用 Oxfmt 排版、整理导入和包清单。                                                                |
+| `pnpm lint`         | 执行类型感知的规则检查，使用适合[编程 Agent](https://oxc.rs/docs/guide/usage/coding-agents) 的逐行诊断，遇到警告即失败。 |
+| `pnpm check`        | 本地和 CI 共用的只读检查，依次运行 Oxlint、Oxfmt、moon 调度的 TypeScript 检查与单元测试。                                |
+| `pnpm test:browser` | 在无头 Chromium 中用合成页面验证采集和桌面交互。                                                                         |
+
+只改一个文件时，可依次运行 `pnpm lint:fix apps/client/ui/app.tsx`、`pnpm format apps/client/ui/app.tsx`。支持自动安装系统依赖的 Linux 环境可运行 `pnpm browser:install --with-deps`。
 
 ## 打包与分发
 

@@ -1,9 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { Catalog } from "@rent-sift/catalog";
 import { chromium } from "patchright";
 import * as z from "zod";
+
 import { RentalBrowser } from "./browser.ts";
 import { createDemo } from "./demo.ts";
 import { analysisFilters } from "./filters.ts";
@@ -90,6 +92,8 @@ export async function openDesktop(
         const { pages, saved } = await browser.collect({}, true);
         return { pages, saved };
       }
+      default:
+        throw new Error("无法识别的桌面命令");
     }
   }
 

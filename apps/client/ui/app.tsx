@@ -1,5 +1,3 @@
-import type { Search as Query, Report, SavedListing } from "@rent-sift/catalog";
-import { platforms } from "@rent-sift/rentals";
 import {
   ArrowDownWideNarrow,
   Building2,
@@ -18,36 +16,50 @@ import {
   Search,
   SlidersHorizontal,
   TrendingDown,
-} from "lucide-preact";
-import { type ComponentChildren, render } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+} from "@lucide/solid";
+import type { Search as Query, Report, SavedListing } from "@rent-sift/catalog";
+import { platforms } from "@rent-sift/rentals";
+import { render } from "@solidjs/web";
+import {
+  createDeferred,
+  createSignal,
+  Errored,
+  For,
+  isPending,
+  Loading,
+  onSettled,
+  refresh,
+  Show,
+  type Element,
+} from "solid-js";
+
 import { call, date, errorText, money, platformName } from "./client.ts";
 import { Capture, Details } from "./Dialogs.tsx";
 import { Change, CityArt, Overview } from "./Overview.tsx";
 
 type Summary = Report & { demo: boolean };
-function Select({
-  icon,
-  label,
-  value,
-  onChange,
-  children,
-}: {
-  icon: ComponentChildren;
+const tabs = [
+  ["全部房源", LayoutGrid],
+  ["我的收藏", Heart],
+  ["降价房源", TrendingDown],
+] as const;
+
+function Select(props: {
+  icon: Element;
   label: string;
   value?: string | undefined;
   onChange: (v: string) => void;
-  children: ComponentChildren;
+  children: Element;
 }) {
   return (
     <label class="select">
-      {icon}
+      {props.icon}
       <select
-        aria-label={label}
-        value={value ?? ""}
-        onChange={(event) => onChange(event.currentTarget.value)}
+        aria-label={props.label}
+        value={props.value ?? ""}
+        onChange={(event) => props.onChange(event.currentTarget.value)}
       >
-        {children}
+        {props.children}
       </select>
       <ChevronDown size={14} />
     </label>
@@ -55,43 +67,30 @@ function Select({
 }
 
 function App() {
-  const [report, setReport] = useState<Summary>();
-  const [query, setQuery] = useState<Query>({});
-  const [selected, setSelected] = useState<SavedListing>();
-  const [capture, setCapture] = useState(false);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-  const serial = useRef(0);
-
-  async function refresh() {
-    const id = ++serial.current;
-    setLoading(true);
-    try {
-      const keyword = query.keyword?.trim() || undefined;
-      const next = await call<Summary>({ action: "search", query: { ...query, keyword } });
-      if (id === serial.current) {
-        setReport(next);
-        setError("");
-      }
-    } catch (e) {
-      if (id === serial.current) setError(errorText(e));
-    } finally {
-      if (id === serial.current) setLoading(false);
-    }
-  }
-  useEffect(() => {
-    void refresh();
-    const focus = () => void refresh();
-    window.addEventListener("focus", focus);
-    return () => window.removeEventListener("focus", focus);
-  }, [query]);
+  const [query, setQuery] = createSignal<Query>({});
+  const [selected, setSelected] = createSignal<SavedListing>();
+  const [capture, setCapture] = createSignal(false);
+  const [error, setError] = createSignal("");
+  const report = createDeferred(() => {
+    const filters = query();
+    const keyword = filters.keyword?.trim() || undefined;
+    return call<Summary>({ action: "search", query: { ...filters, keyword } });
+  });
+  const reload = () => {
+    refresh(report).catch((reason) => setError(errorText(reason)));
+  };
+  onSettled(() => {
+    window.addEventListener("focus", reload);
+    return () => window.removeEventListener("focus", reload);
+  });
 
   function filter(changes: Query) {
-    setQuery({ ...query, page: 1, ...changes });
+    setQuery((current) => ({ ...current, page: 1, ...changes }));
   }
   async function demo(enabled: boolean) {
     try {
       await call({ action: "demo", enabled });
+      setError("");
       setQuery({});
     } catch (e) {
       setError(errorText(e));
@@ -100,13 +99,13 @@ function App() {
   async function star(item: SavedListing) {
     try {
       await call({ action: "star", url: item.url, starred: !item.starred });
-      await refresh();
+      setError("");
+      reload();
     } catch (e) {
       setError(errorText(e));
     }
   }
-  const mode = query.starred ? "我的收藏" : query.reduced ? "降价房源" : "全部房源";
-  const empty = report && !report.cities.length;
+  const mode = () => (query().starred ? "我的收藏" : query().reduced ? "降价房源" : "全部房源");
   const add = () => setCapture(true);
   return (
     <>
@@ -119,29 +118,24 @@ function App() {
             Rent Sift
           </div>
           <nav>
-            {(
-              [
-                ["全部房源", LayoutGrid],
-                ["我的收藏", Heart],
-                ["降价房源", TrendingDown],
-              ] as const
-            ).map(([name, Icon]) => (
-              <button
-                type="button"
-                key={name}
-                class={mode === name ? "active" : ""}
-                onClick={() =>
-                  filter({ starred: name === "我的收藏", reduced: name === "降价房源" })
-                }
-              >
-                <Icon />
-                {name}
-              </button>
-            ))}
+            <For each={tabs}>
+              {([name, Icon]) => (
+                <button
+                  type="button"
+                  class={mode() === name ? "active" : ""}
+                  onClick={() =>
+                    filter({ starred: name === "我的收藏", reduced: name === "降价房源" })
+                  }
+                >
+                  <Icon />
+                  {name}
+                </button>
+              )}
+            </For>
           </nav>
           <div class="tools">
-            {report?.demo ? (
-              <button type="button" class="demo" onClick={() => demo(false)}>
+            {report().demo ? (
+              <button type="button" class="demo" onClick={() => void demo(false)}>
                 示例数据 · 退出
               </button>
             ) : (
@@ -160,15 +154,15 @@ function App() {
         </div>
       </header>
       <main class="shell">
-        {error && (
+        {error() && (
           <p role="alert">
-            {error}{" "}
-            <button type="button" onClick={refresh}>
-              重试
+            {error()}{" "}
+            <button type="button" onClick={() => setError("")}>
+              关闭
             </button>
           </p>
         )}
-        {empty ? (
+        {report().cities.length === 0 ? (
           <section class="welcome box">
             <CityArt />
             <div>
@@ -187,214 +181,242 @@ function App() {
                   <CirclePlus />
                   采集房源
                 </button>
-                <button type="button" onClick={() => demo(true)}>
+                <button type="button" onClick={() => void demo(true)}>
                   浏览示例
                 </button>
-                <button type="button" class="icon" aria-label="刷新" onClick={refresh}>
+                <button type="button" class="icon" aria-label="刷新" onClick={reload}>
                   <RefreshCw />
                 </button>
               </div>
             </div>
           </section>
         ) : (
-          report && (
-            <>
-              <section class="heading">
-                <div>
-                  <h1>{mode}</h1>
-                  <span>
-                    {report.metrics.cityCount > 1 && `汇总 ${report.metrics.cityCount} 个城市 · `}
-                    {report.metrics.latest
-                      ? `最近采集 ${date(report.metrics.latest)}`
-                      : "本地房源库"}
-                  </span>
-                </div>
+          <>
+            <section class="heading">
+              <div>
+                <h1>{mode()}</h1>
+                <span>
+                  {report().metrics.cityCount > 1 && `汇总 ${report().metrics.cityCount} 个城市 · `}
+                  <Show when={report().metrics.latest} fallback="本地房源库">
+                    {(latest) => `最近采集 ${date(latest())}`}
+                  </Show>
+                </span>
+              </div>
+              <div class="filters">
+                <Select
+                  label="城市"
+                  icon={<MapPin />}
+                  value={query().city}
+                  onChange={(city) => filter({ city: city || undefined })}
+                >
+                  <option value="">全部城市</option>
+                  <For each={report().cities}>{(id) => <option value={id}>{id}</option>}</For>
+                </Select>
+                <Select
+                  label="平台"
+                  icon={<Building2 />}
+                  value={query().platform}
+                  onChange={(platform) => filter({ platform: platform || undefined })}
+                >
+                  <option value="">全部平台</option>
+                  <For each={platforms}>
+                    {(site) => <option value={site.id}>{site.name}</option>}
+                  </For>
+                </Select>
+                <label class="budget">
+                  <SlidersHorizontal />
+                  <input
+                    aria-label="月租上限"
+                    type="number"
+                    min="1"
+                    value={query().maxRent ?? ""}
+                    placeholder="月租上限"
+                    onInput={(e) =>
+                      filter({
+                        maxRent:
+                          e.currentTarget.valueAsNumber > 0
+                            ? e.currentTarget.valueAsNumber
+                            : undefined,
+                      })
+                    }
+                  />
+                  <span>元</span>
+                </label>
+                <button
+                  type="button"
+                  class="icon"
+                  aria-label="刷新"
+                  title="刷新本地数据"
+                  onClick={reload}
+                >
+                  <RefreshCw class={isPending(report) ? "spin" : ""} />
+                </button>
+              </div>
+            </section>
+            <Overview report={report()} />
+            <section class="box results">
+              <div class="list-top">
+                <h2>
+                  <ChartNoAxesColumn />
+                  房源列表 <span>{report().metrics.total}</span>
+                </h2>
                 <div class="filters">
-                  <Select
-                    label="城市"
-                    icon={<MapPin />}
-                    value={query.city}
-                    onChange={(city) => filter({ city: city || undefined })}
-                  >
-                    <option value="">全部城市</option>
-                    {report.cities.map((id) => (
-                      <option key={id} value={id}>
-                        {id}
-                      </option>
-                    ))}
-                  </Select>
-                  <Select
-                    label="平台"
-                    icon={<Building2 />}
-                    value={query.platform}
-                    onChange={(platform) => filter({ platform: platform || undefined })}
-                  >
-                    <option value="">全部平台</option>
-                    {platforms.map((site) => (
-                      <option value={site.id} key={site.id}>
-                        {site.name}
-                      </option>
-                    ))}
-                  </Select>
-                  <label class="budget">
-                    <SlidersHorizontal />
+                  <label class="search">
+                    <Search />
                     <input
-                      aria-label="月租上限"
-                      type="number"
-                      min="1"
-                      value={query.maxRent ?? ""}
-                      placeholder="月租上限"
-                      onInput={(e) =>
-                        filter({
-                          maxRent:
-                            e.currentTarget.valueAsNumber > 0
-                              ? e.currentTarget.valueAsNumber
-                              : undefined,
-                        })
-                      }
+                      aria-label="搜索房源"
+                      type="search"
+                      placeholder="搜索小区、地铁、户型…"
+                      value={query().keyword ?? ""}
+                      onInput={(e) => filter({ keyword: e.currentTarget.value || undefined })}
                     />
-                    <span>元</span>
                   </label>
-                  <button
-                    type="button"
-                    class="icon"
-                    aria-label="刷新"
-                    title="刷新本地数据"
-                    onClick={refresh}
+                  <Select
+                    label="排序"
+                    icon={<ArrowDownWideNarrow />}
+                    value={query().order ?? "recent"}
+                    onChange={(order) => {
+                      if (order === "recent" || order === "low" || order === "high")
+                        filter({ order });
+                    }}
                   >
-                    <RefreshCw class={loading ? "spin" : ""} />
-                  </button>
+                    <option value="recent">最近采集</option>
+                    <option value="low">租金从低到高</option>
+                    <option value="high">租金从高到低</option>
+                  </Select>
                 </div>
-              </section>
-              <Overview report={report} />
-              <section class="box results">
-                <div class="list-top">
-                  <h2>
-                    <ChartNoAxesColumn />
-                    房源列表 <span>{report.metrics.total}</span>
-                  </h2>
-                  <div class="filters">
-                    <label class="search">
-                      <Search />
-                      <input
-                        aria-label="搜索房源"
-                        type="search"
-                        placeholder="搜索小区、地铁、户型…"
-                        value={query.keyword ?? ""}
-                        onInput={(e) => filter({ keyword: e.currentTarget.value || undefined })}
-                      />
-                    </label>
-                    <Select
-                      label="排序"
-                      icon={<ArrowDownWideNarrow />}
-                      value={query.order ?? "recent"}
-                      onChange={(value) => filter({ order: value as Query["order"] })}
-                    >
-                      <option value="recent">最近采集</option>
-                      <option value="low">租金从低到高</option>
-                      <option value="high">租金从高到低</option>
-                    </Select>
-                  </div>
-                </div>
-                <div class="scroll">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>房源信息</th>
-                        <th>平台</th>
-                        <th>月租（元）</th>
-                        <th>较上次报价</th>
-                        <th>最近采集</th>
-                        <th>收藏</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {report.items.map((item) => (
-                        <tr key={item.url}>
+              </div>
+              <div class="scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>房源信息</th>
+                      <th>平台</th>
+                      <th>月租（元）</th>
+                      <th>较上次报价</th>
+                      <th>最近采集</th>
+                      <th>收藏</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <For each={report().items} keyed={(row) => row.url}>
+                      {(item) => (
+                        <tr>
                           <td>
-                            <button type="button" class="listing" onClick={() => setSelected(item)}>
-                              <strong>{item.title}</strong>
+                            <button
+                              type="button"
+                              class="listing"
+                              aria-label={item().title}
+                              onClick={() => setSelected(item())}
+                            >
+                              <strong>{item().title}</strong>
                               <small>
-                                {item.city} · {item.details}
+                                {item().city} · {item().details}
                               </small>
                             </button>
                           </td>
                           <td>
-                            <span class={`tag ${item.platform}`}>
+                            <span class={`tag ${item().platform}`}>
                               <i class="dot" />
-                              {platformName(item.platform)}
+                              {platformName(item().platform)}
                             </span>
                           </td>
-                          <td class="price">{money(item.monthlyRent)}</td>
+                          <td class="price">{money(item().monthlyRent)}</td>
                           <td>
-                            <Change item={item} />
+                            <Change item={item()} />
                           </td>
-                          <td>{date(item.lastSeen)}</td>
+                          <td>{date(item().lastSeen)}</td>
                           <td>
                             <button
                               type="button"
-                              class={`icon heart ${item.starred ? "liked" : ""}`}
-                              aria-label={item.starred ? "取消收藏" : "收藏"}
-                              aria-pressed={!!item.starred}
-                              onClick={() => star(item)}
+                              class={`icon heart ${item().starred ? "liked" : ""}`}
+                              aria-label={item().starred ? "取消收藏" : "收藏"}
+                              aria-pressed={item().starred ? "true" : "false"}
+                              onClick={() => void star(item())}
                             >
-                              <Heart fill={item.starred ? "currentColor" : "none"} />
+                              <Heart fill={item().starred ? "currentColor" : "none"} />
                             </button>
                           </td>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      )}
+                    </For>
+                  </tbody>
+                </table>
+              </div>
+              {report().items.length === 0 ? (
+                <div class="blank">
+                  没有匹配的房源{" "}
+                  <button type="button" onClick={() => setQuery({})}>
+                    查看全部
+                  </button>
                 </div>
-                {report.items.length === 0 ? (
-                  <div class="blank">
-                    没有匹配的房源{" "}
-                    <button type="button" onClick={() => setQuery({})}>
-                      查看全部
+              ) : (
+                <footer>
+                  <span>共 {report().metrics.total} 套 · 按详情链接去重</span>
+                  <div class="filters">
+                    <button
+                      type="button"
+                      class="icon"
+                      disabled={report().page === 1}
+                      onClick={() => filter({ page: report().page - 1 })}
+                      aria-label="上一页"
+                    >
+                      <ChevronLeft />
+                    </button>
+                    {report().page} / {report().pageCount}
+                    <button
+                      type="button"
+                      class="icon"
+                      disabled={report().page === report().pageCount}
+                      onClick={() => filter({ page: report().page + 1 })}
+                      aria-label="下一页"
+                    >
+                      <ChevronRight />
                     </button>
                   </div>
-                ) : (
-                  <footer>
-                    <span>共 {report.metrics.total} 套 · 按详情链接去重</span>
-                    <div class="filters">
-                      <button
-                        type="button"
-                        class="icon"
-                        disabled={report.page === 1}
-                        onClick={() => filter({ page: report.page - 1 })}
-                        aria-label="上一页"
-                      >
-                        <ChevronLeft />
-                      </button>
-                      {report.page} / {report.pageCount}
-                      <button
-                        type="button"
-                        class="icon"
-                        disabled={report.page === report.pageCount}
-                        onClick={() => filter({ page: report.page + 1 })}
-                        aria-label="下一页"
-                      >
-                        <ChevronRight />
-                      </button>
-                    </div>
-                  </footer>
-                )}
-              </section>
-            </>
-          )
+                </footer>
+              )}
+            </section>
+          </>
         )}
       </main>
-      {capture && <Capture onClose={() => setCapture(false)} refresh={refresh} />}
-      {selected && (
-        <Details
-          item={selected}
-          demo={!!report?.demo}
-          onClose={() => setSelected(undefined)}
-          refresh={refresh}
-        />
-      )}
+      <Show when={capture()}>
+        <Capture onClose={() => setCapture(false)} refresh={reload} />
+      </Show>
+      <Show when={selected()} keyed>
+        {(item) => (
+          <Details
+            item={item}
+            demo={report().demo}
+            onClose={() => setSelected(undefined)}
+            refresh={reload}
+          />
+        )}
+      </Show>
     </>
   );
 }
 
-render(<App />, document.getElementById("app") as HTMLElement);
+const root = document.getElementById("app");
+if (!root) throw new Error("找不到房源库窗口的挂载元素");
+render(
+  () => (
+    <Errored
+      fallback={(error, reset) => (
+        <main class="shell">
+          <p role="alert">
+            {errorText(error())}{" "}
+            <button type="button" onClick={reset}>
+              重试
+            </button>
+          </p>
+        </main>
+      )}
+    >
+      <Loading fallback={<main class="shell">正在读取本地房源…</main>}>
+        <App />
+      </Loading>
+    </Errored>
+  ),
+  root,
+);

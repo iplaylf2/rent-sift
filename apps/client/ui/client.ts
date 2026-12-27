@@ -1,4 +1,5 @@
 import { platforms } from "@rent-sift/rentals";
+
 import type { Command } from "../src/desktop.ts";
 
 export const platformName = (id: string) => platforms.find((site) => site.id === id)?.name ?? id;

@@ -1,6 +1,9 @@
+import { ArrowDown, ArrowUp } from "@lucide/solid";
 import type { Report, SavedListing } from "@rent-sift/catalog";
-import { ArrowDown, ArrowUp } from "lucide-preact";
+import { For, createMemo } from "solid-js";
+
 import { money, platformName } from "./client.ts";
+
 export function CityArt() {
   return (
     <svg class="city-art" aria-hidden="true" viewBox="0 0 220 155" fill="none">
@@ -28,42 +31,48 @@ export function CityArt() {
   );
 }
 
-export function Overview({ report }: { report: Report }) {
-  const { metrics: m, step, sources, buckets } = report;
-  const start = buckets[0]?.start ?? 0;
-  const count = ((buckets.at(-1)?.start ?? 0) - start) / step + 1;
-  const max = Math.max(1, ...buckets.map((b) => b.total));
+export function Overview(props: { report: Report }) {
+  const metrics = () => props.report.metrics;
+  const bins = createMemo(() => {
+    const { step, buckets } = props.report;
+    const start = buckets[0]?.start ?? 0;
+    const count = ((buckets.at(-1)?.start ?? 0) - start) / step + 1;
+    const max = Math.max(1, ...buckets.map((b) => b.total));
+    return Array.from({ length: count }, (_, i) => {
+      const amount = start + i * step;
+      const n = buckets.find((b) => b.start === amount)?.total ?? 0;
+      const label = `${money(amount)} 至 ${money(amount + step)} 以下 · ${n} 套`;
+      return { amount, n, label, max };
+    });
+  });
   return (
     <section class="overview" aria-label="租金统计">
       <article class="median box">
         <CityArt />
         <h2>月租中位数</h2>
         <div class="big">
-          {money(m.median)}
+          {money(metrics().median)}
           <small> / 月</small>
         </div>
         <div class="range">
-          最低 {money(m.lowest)}
+          最低 {money(metrics().lowest)}
           <br />
-          最高 {money(m.highest)}
+          最高 {money(metrics().highest)}
         </div>
         <span>
-          已标价 {m.priced} / {m.total} 套
+          已标价 {metrics().priced} / {metrics().total} 套
         </span>
       </article>
       <article class="distribution box">
         <div class="spread">
           <h2>月租分布</h2>
-          <span>每档 {money(step)}</span>
+          <span>每档 {money(props.report.step)}</span>
         </div>
-        {m.priced ? (
+        {metrics().priced ? (
           <div class="bars">
-            {Array.from({ length: count }, (_, i) => {
-              const amount = start + i * step;
-              const n = buckets.find((b) => b.start === amount)?.total ?? 0;
-              const label = `${money(amount)} 至 ${money(amount + step)} 以下 · ${n} 套`;
-              return (
-                <div class="bin" key={amount} title={label}>
+            <For each={bins()}>
+              {({ amount, n, label, max }) => (
+                <div class="bin" title={label}>
                   <div
                     class={n === max ? "bar peak" : "bar"}
                     style={{ height: `${(n / max) * 100}%` }}
@@ -72,8 +81,8 @@ export function Overview({ report }: { report: Report }) {
                   </div>
                   <span>{amount >= 10000 ? `${amount / 1000}k` : amount}</span>
                 </div>
-              );
-            })}
+              )}
+            </For>
           </div>
         ) : (
           <p class="blank">暂无明确月租</p>
@@ -85,38 +94,49 @@ export function Overview({ report }: { report: Report }) {
           <span>月租中位数</span>
         </div>
         <div class="source-list">
-          {sources.map((s) => (
-            <div key={s.platform} class="source-row">
-              <div class="spread">
-                <strong>
-                  <i class={`dot ${s.platform}`} />
-                  {platformName(s.platform)} <span>{s.total} 套</span>
-                </strong>
-                <b>{money(s.median)}</b>
+          <For each={props.report.sources} fallback={<p class="blank">没有匹配的房源</p>}>
+            {(s) => (
+              <div class="source-row">
+                <div class="spread">
+                  <strong>
+                    <i class={`dot ${s.platform}`} />
+                    {platformName(s.platform)} <span>{s.total} 套</span>
+                  </strong>
+                  <b>{money(s.median)}</b>
+                </div>
+                <div
+                  class="track"
+                  title={`占房源总数 ${Math.round((s.total / metrics().total) * 100)}%`}
+                >
+                  <div
+                    class={s.platform}
+                    style={{ width: `${(s.total / metrics().total) * 100}%` }}
+                  />
+                </div>
               </div>
-              <div class="track" title={`占房源总数 ${Math.round((s.total / m.total) * 100)}%`}>
-                <div class={s.platform} style={{ width: `${(s.total / m.total) * 100}%` }} />
-              </div>
-            </div>
-          ))}
-          {!sources.length && <p class="blank">没有匹配的房源</p>}
+            )}
+          </For>
         </div>
       </article>
     </section>
   );
 }
 
-export function Change({ item }: { item: SavedListing }) {
-  const diff =
-    item.monthlyRent !== null && item.previousRent !== null
-      ? item.monthlyRent - item.previousRent
-      : 0;
-  return diff ? (
-    <strong class={diff < 0 ? "down" : "up"}>
-      {diff < 0 ? <ArrowDown size={14} /> : <ArrowUp size={14} />}
-      {money(Math.abs(diff))}
+export function Change(props: { item: SavedListing }) {
+  const diff = () => {
+    const { monthlyRent, previousRent } = props.item;
+    return monthlyRent !== null && previousRent !== null ? monthlyRent - previousRent : 0;
+  };
+  return (
+    <strong class={diff() === 0 ? "muted" : diff() < 0 ? "down" : "up"}>
+      {diff() !== 0 ? (
+        <>
+          {diff() < 0 ? <ArrowDown size={14} /> : <ArrowUp size={14} />}
+          {money(Math.abs(diff()))}
+        </>
+      ) : (
+        "—"
+      )}
     </strong>
-  ) : (
-    <span class="muted">—</span>
   );
 }

@@ -2,16 +2,13 @@
   "name": "rent-sift",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.31.0",
-  "devEngines": {
-    "runtime": {
-      "name": "node",
-      "version": "26.15.1",
-      "onFail": "download"
-    }
-  },
   "scripts": {
-    "check": "biome check . && moon run :typecheck :test",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "lint": "oxlint --deny-warnings --format=agent",
+    "lint:fix": "oxlint --fix --format=agent",
+    "fix": "pnpm lint:fix && pnpm format",
+    "check": "pnpm lint && pnpm format:check && moon run :typecheck :test",
     "test": "moon run :test",
     "test:browser": "moon run :test-browser",
     "browser:install": "pnpm --filter @rent-sift/client exec patchright install chromium",
@@ -20,9 +17,19 @@
     "mcp": "node --env-file-if-exists=.env.local apps/client/src/main.ts"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.12",
     "@moonrepo/cli": "2.6.10",
     "@types/node": "26.6.12",
+    "oxfmt": "0.84.0",
+    "oxlint": "1.99.0",
+    "oxlint-tsgolint": "7.1.2000",
     "typescript": "7.1.2"
-  }
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "26.15.1",
+      "onFail": "download"
+    }
+  },
+  "packageManager": "pnpm@12.31.0"
 }

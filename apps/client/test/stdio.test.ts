@@ -6,71 +6,79 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+
 import { Catalog } from "@rent-sift/catalog";
 import { platforms } from "@rent-sift/rentals";
 
-test("MCP exposes the registry and validates requests before launching Chromium", {
-  timeout: 10000,
-}, async (t) => {
-  using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-mcp-"));
-  const path = join(dir.path, "rentals.sqlite3");
-  const child = spawn(process.execPath, ["src/main.ts"], {
-    stdio: ["pipe", "pipe", "inherit"],
-    env: { ...process.env, RENT_SIFT_DATA_DIR: dir.path },
-  });
-  t.after(() => child.kill());
-  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+await test(
+  "MCP exposes the registry and validates requests before launching Chromium",
+  {
+    timeout: 10000,
+  },
+  async (t) => {
+    using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-mcp-"));
+    const path = join(dir.path, "rentals.sqlite3");
+    const child = spawn(process.execPath, ["src/main.ts"], {
+      stdio: ["pipe", "pipe", "inherit"],
+      env: { ...process.env, RENT_SIFT_DATA_DIR: dir.path },
+    });
+    t.after(() => child.kill());
+    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
 
-  let id = 0;
-  async function request(method: string, params: object) {
-    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params })}\n`);
-    const line = await lines.next();
-    assert.ok(!line.done);
-    const response = JSON.parse(line.value);
-    assert.equal(response.id, id);
-    assert.equal(response.error, undefined);
-    return response.result;
-  }
+    let requestId = 0;
+    async function request(method: string, params: object) {
+      child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: ++requestId, method, params })}\n`);
+      const line = await lines.next();
+      assert.ok(!line.done);
+      const response = JSON.parse(line.value);
+      assert.equal(response.id, requestId);
+      assert.equal(response.error, undefined);
+      return response.result;
+    }
 
-  const init = await request("initialize", {
-    protocolVersion: "2025-11-25",
-    capabilities: {},
-    clientInfo: { name: "rent-sift-test", version: "1.0.0" },
-  });
-  assert.equal(init.serverInfo.name, "rent-sift");
-  child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
-  const call = (name: string, args = {}) => request("tools/call", { name, arguments: args });
-  const sites = await call("list_platforms");
-  assert.deepEqual(
-    sites.structuredContent.platforms,
-    platforms.map(({ id, name, example }) => ({ id, name, example })),
-  );
-  assert.equal((await call("open_rentals", { url: "https://example.org/zufang/" })).isError, true);
-  assert.equal((await call("collect_rentals", { maxRent: -1 })).isError, true);
-  assert.equal((await call("collect_rentals")).isError, true);
-  assert.equal((await call("analyze_rentals")).structuredContent.metrics.total, 0);
-  assert.equal(existsSync(path), false);
-  using db = new Catalog(path);
-  db.save([
-    {
-      url: "https://hz.5i5j.com/zufang/101.html",
-      platform: "5i5j",
-      city: "杭州",
-      title: "仅限本地查看",
-      details: "某小区",
-      monthlyRent: 3100,
-    },
-  ]);
-  using writer = new DatabaseSync(path);
-  writer.exec("BEGIN IMMEDIATE; UPDATE listing SET monthlyRent = 2800");
-  const summary = await call("analyze_rentals", { city: "杭州" });
-  assert.equal(summary.structuredContent.metrics.median, 3100);
-  assert.ok(!JSON.stringify(summary).includes("仅限本地查看"));
-  assert.ok(!JSON.stringify(summary).includes("/zufang/101.html"));
-  assert.equal(
-    (await call("analyze_rentals", { city: "北京" })).structuredContent.metrics.total,
-    0,
-  );
-  assert.equal((await call("close_browser")).structuredContent.closed, true);
-  child.stdin.end();
-});
+    const init = await request("initialize", {
+      protocolVersion: "2025-11-25",
+      capabilities: {},
+      clientInfo: { name: "rent-sift-test", version: "1.0.0" },
+    });
+    assert.equal(init.serverInfo.name, "rent-sift");
+    child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+    const call = (name: string, args = {}) => request("tools/call", { name, arguments: args });
+    const sites = await call("list_platforms");
+    assert.deepEqual(
+      sites.structuredContent.platforms,
+      platforms.map(({ id, name, example }) => ({ id, name, example })),
+    );
+    assert.equal(
+      (await call("open_rentals", { url: "https://example.org/zufang/" })).isError,
+      true,
+    );
+    assert.equal((await call("collect_rentals", { maxRent: -1 })).isError, true);
+    assert.equal((await call("collect_rentals")).isError, true);
+    assert.equal((await call("analyze_rentals")).structuredContent.metrics.total, 0);
+    assert.equal(existsSync(path), false);
+    using db = new Catalog(path);
+    db.save([
+      {
+        url: "https://hz.5i5j.com/zufang/101.html",
+        platform: "5i5j",
+        city: "杭州",
+        title: "仅限本地查看",
+        details: "某小区",
+        monthlyRent: 3100,
+      },
+    ]);
+    using writer = new DatabaseSync(path);
+    writer.exec("BEGIN IMMEDIATE; UPDATE listing SET monthlyRent = 2800");
+    const summary = await call("analyze_rentals", { city: "杭州" });
+    assert.equal(summary.structuredContent.metrics.median, 3100);
+    assert.ok(!JSON.stringify(summary).includes("仅限本地查看"));
+    assert.ok(!JSON.stringify(summary).includes("/zufang/101.html"));
+    assert.equal(
+      (await call("analyze_rentals", { city: "北京" })).structuredContent.metrics.total,
+      0,
+    );
+    assert.equal((await call("close_browser")).structuredContent.closed, true);
+    child.stdin.end();
+  },
+);

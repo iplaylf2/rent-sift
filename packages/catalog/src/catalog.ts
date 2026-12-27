@@ -2,7 +2,12 @@ import { closeSync, existsSync, mkdirSync, openSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+
 import { type Listing, sift } from "@rent-sift/rentals";
+
+import * as rows from "./rows.ts";
+
+export type { SavedListing, PricePoint } from "./rows.ts";
 
 export function catalogPath() {
   const home = homedir();
@@ -26,27 +31,6 @@ export type Search = {
   order?: "recent" | "low" | "high" | undefined;
   page?: number | undefined;
 };
-
-export type SavedListing = Listing & {
-  firstSeen: number;
-  lastSeen: number;
-  starred: number;
-  previousRent: number | null;
-};
-
-export type PricePoint = { seen: number; rent: number | null };
-type Metrics = {
-  total: number;
-  cityCount: number;
-  priced: number;
-  median: number | null;
-  lowest: number | null;
-  highest: number | null;
-  reductions: number;
-  latest: number | null;
-};
-type Source = { platform: string; total: number; median: number | null };
-type Bucket = { start: number; total: number };
 
 // One row per canonical listing. Triggers keep the price log in the same transaction.
 const schema = `
@@ -182,8 +166,8 @@ export class Catalog {
   }
 
   save(listings: Listing[], seen = Date.now()) {
-    const rows = sift(listings);
-    if (!rows.length) return 0;
+    const matches = sift(listings);
+    if (!matches.length) return 0;
     return this.#transaction("BEGIN IMMEDIATE", () => {
       const upsert = this.#db.prepare(`
         INSERT INTO listing(url, platform, city, title, details, monthlyRent, firstSeen, lastSeen)
@@ -192,7 +176,7 @@ export class Catalog {
           monthlyRent=excluded.monthlyRent, lastSeen=excluded.lastSeen
         WHERE excluded.lastSeen >= listing.lastSeen`);
       let saved = 0;
-      for (const item of rows) {
+      for (const item of matches) {
         saved += Number(
           upsert.run(
             item.url,
@@ -219,9 +203,9 @@ export class Catalog {
   }
 
   history(url: string) {
-    return this.#db
-      .prepare("SELECT seen, rent FROM price WHERE url = ? ORDER BY id")
-      .all(url) as PricePoint[];
+    return rows.prices.parse(
+      this.#db.prepare("SELECT seen, rent FROM price WHERE url = ? ORDER BY id").all(url),
+    );
   }
 
   #summary(query: Search) {
@@ -250,22 +234,28 @@ export class Catalog {
     if (query.starred) conditions.push("starred = 1");
     if (query.reduced) conditions.push("monthlyRent < previousRent");
     const from = `FROM current_listing ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""}`;
-    const metrics = this.#db
-      .prepare(`SELECT count(*) total, count(DISTINCT city) cityCount, count(monthlyRent) priced,
+    const metrics = rows.metrics.parse(
+      this.#db
+        .prepare(`SELECT count(*) total, count(DISTINCT city) cityCount, count(monthlyRent) priced,
         median(monthlyRent) median, min(monthlyRent) lowest, max(monthlyRent) highest,
         count(*) FILTER (WHERE monthlyRent < previousRent) reductions,
         max(lastSeen) latest ${from}`)
-      .get(...values) as Metrics;
-    const sources = this.#db
-      .prepare(`SELECT platform, count(*) total, median(monthlyRent) median
+        .get(...values),
+    );
+    const sources = rows.sources.parse(
+      this.#db
+        .prepare(`SELECT platform, count(*) total, median(monthlyRent) median
         ${from} GROUP BY platform ORDER BY total DESC, platform`)
-      .all(...values) as Source[];
+        .all(...values),
+    );
     const spread = (metrics.highest ?? 0) - (metrics.lowest ?? 0);
     const step = Math.max(500, Math.ceil(spread / 5000) * 500);
-    const buckets = this.#db
-      .prepare(`SELECT CAST(monthlyRent / ? AS INTEGER) * ? AS start,
+    const buckets = rows.buckets.parse(
+      this.#db
+        .prepare(`SELECT CAST(monthlyRent / ? AS INTEGER) * ? AS start,
         count(*) total ${from} GROUP BY start HAVING start IS NOT NULL ORDER BY start`)
-      .all(step, step, ...values) as Bucket[];
+        .all(step, step, ...values),
+    );
     return { from, values, stats: { metrics, sources, buckets, step } };
   }
 
@@ -286,10 +276,12 @@ export class Catalog {
       const { from, values, stats } = this.#summary(query);
       const pageCount = Math.max(1, Math.ceil(stats.metrics.total / pageSize));
       const page = Math.min(pageCount, Math.max(1, query.page ?? 1));
-      const items = this.#db
-        .prepare(`SELECT * ${from} ORDER BY ${orders[query.order ?? "recent"]}
+      const items = rows.listings.parse(
+        this.#db
+          .prepare(`SELECT * ${from} ORDER BY ${orders[query.order ?? "recent"]}
         LIMIT ? OFFSET ?`)
-        .all(...values, pageSize, (page - 1) * pageSize) as SavedListing[];
+          .all(...values, pageSize, (page - 1) * pageSize),
+      );
       const cities = this.#db
         .prepare("SELECT DISTINCT city FROM listing ORDER BY city")
         .all()

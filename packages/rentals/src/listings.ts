@@ -70,7 +70,7 @@ export const platforms: readonly Platform[] = [
 ];
 
 export function platformFor(url: URL) {
-  if (url.protocol !== "https:" || url.port || url.username || url.password) return;
+  if (url.protocol !== "https:" || url.port || url.username || url.password) return undefined;
   return platforms.find(
     (site) =>
       site.host.test(url.hostname) &&
@@ -104,11 +104,11 @@ export function parseListing(site: Platform, page: URL, card: Card): Listing | u
     detail.password ||
     !site.detailPath.test(detail.pathname)
   ) {
-    return;
+    return undefined;
   }
 
   const title = card.title.replace(/\s+/g, " ").trim();
-  if (!title) return;
+  if (!title) return undefined;
 
   // A range, daily rate or missing price must not turn into a cheap monthly rental.
   const price = /^(\d+(?:,\d{3})*(?:\.\d+)?)\s*元\s*\/\s*月$/.exec(card.price.trim());
