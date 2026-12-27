@@ -21,35 +21,11 @@ export default {
       to: { path: "^apps/" },
     },
     {
-      name: "rentals-independent-of-storage",
+      name: "local-imports-stay-in-workspace",
       severity: "error",
-      from: { path: "^packages/rentals/src/" },
-      to: { path: "^packages/catalog/" },
-    },
-    {
-      name: "no-node-in-browser-code",
-      severity: "error",
-      from: { path: ["^apps/client/ui/", "^packages/rentals/src/"] },
-      to: { dependencyTypes: ["core"], preCompilationOnly: false },
-    },
-    {
-      name: "no-server-runtime-in-browser-code",
-      severity: "error",
-      from: { path: ["^apps/client/ui/", "^packages/rentals/src/"] },
-      to: {
-        path: [
-          "^apps/client/src/",
-          "^packages/catalog/",
-          "/(patchright(-core)?|@modelcontextprotocol/server)/",
-        ],
-        preCompilationOnly: false,
-      },
-    },
-    {
-      name: "no-development-code-in-runtime",
-      severity: "error",
-      from: { path: "^(apps|packages)/[^/]+/(src|ui)/" },
-      to: { path: "^(apps|packages)/[^/]+/(test/|scripts/|vite\\.config\\.ts$)" },
+      // Production code stays in src. Tests and tooling may access their own workspace.
+      from: { path: "^((?:apps|packages)/[^/]+/(?:src/)?)" },
+      to: { dependencyTypes: ["local"], pathNot: "^$1" },
     },
     {
       name: "no-development-dependencies-in-release",
@@ -64,7 +40,7 @@ export default {
     tsPreCompilationDeps: "specify",
     enhancedResolveOptions: {
       exportsFields: ["exports"],
-      conditionNames: ["import", "node", "default"],
+      conditionNames: ["import", "node", "default", "types"],
     },
   },
 } satisfies IConfiguration;

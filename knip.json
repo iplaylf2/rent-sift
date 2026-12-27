@@ -3,8 +3,11 @@
   "includeEntryExports": true,
   "workspaces": {
     "apps/client": {
-      "entry": ["src/{desktop,main,setup}.ts!", "ui/index.html!"],
-      "project": ["{src,ui}/**/*.{ts,tsx}!", "{test,scripts}/**/*.ts", "*.ts"]
+      "entry": ["src/{desktop,main,setup}.ts!"],
+      "project": ["src/**/*.ts!", "{scripts,test}/**/*.ts"]
+    },
+    "apps/renderer": {
+      "entry": ["index.html!"]
     }
   }
 }

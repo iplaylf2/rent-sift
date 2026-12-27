@@ -6,8 +6,8 @@ import { chromium } from "patchright";
 import * as z from "zod";
 
 import { RentalBrowser } from "./browser.ts";
+import { dispatcher } from "./commands.ts";
 import { createDemo } from "./demo.ts";
-import { analysisFilters } from "./filters.ts";
 
 const origin = "https://rent-sift.invalid";
 const assets = new Map([
@@ -15,23 +15,6 @@ const assets = new Map([
   ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
   ["/app.css", ["app.css", "text/css; charset=utf-8"]],
 ] as const);
-const command = z.discriminatedUnion("action", [
-  z.strictObject({
-    action: z.literal("search"),
-    query: analysisFilters.extend({
-      order: z.enum(["recent", "low", "high"]).optional(),
-      page: z.int().positive().optional(),
-    }),
-  }),
-  z.strictObject({ action: z.literal("star"), url: z.url(), starred: z.boolean() }),
-  z.strictObject({ action: z.literal("remove"), url: z.url() }),
-  z.strictObject({ action: z.literal("history"), url: z.url() }),
-  z.strictObject({ action: z.literal("open"), url: z.url() }),
-  z.strictObject({ action: z.literal("collect") }),
-  z.strictObject({ action: z.literal("close") }),
-  z.strictObject({ action: z.literal("demo"), enabled: z.boolean() }),
-]);
-export type Command = z.infer<typeof command>;
 
 export async function openDesktop(
   directory: string,
@@ -49,6 +32,37 @@ export async function openDesktop(
   });
   const page = context.pages()[0] ?? (await context.newPage());
   let demo: Catalog | undefined;
+  const catalog = () => demo ?? db;
+  function capture() {
+    if (demo) throw new Error("请先退出示例");
+    return browser;
+  }
+  const run = dispatcher({
+    search: (query) => ({ ...catalog().search(query), demo: !!demo }),
+    star: ({ url, starred }) => {
+      catalog().star(url, starred);
+      return null;
+    },
+    history: ({ url }) => catalog().history(url),
+    remove: ({ url }) => {
+      catalog().remove(url);
+      return null;
+    },
+    demo: ({ enabled }) => {
+      demo?.[Symbol.dispose]();
+      demo = enabled ? createDemo() : undefined;
+      return null;
+    },
+    close: async () => {
+      await browser.close();
+      return null;
+    },
+    open: ({ url }) => capture().open(url),
+    collect: async () => {
+      const { pages, saved } = await capture().collect({}, true);
+      return { pages, saved };
+    },
+  });
   const closed = new Promise<void>((resolve) => {
     context.once("close", async () => {
       demo?.[Symbol.dispose]();
@@ -62,39 +76,6 @@ export async function openDesktop(
   context.on("page", (extra) => {
     if (extra !== page) void extra.close();
   });
-
-  async function run(input: Command) {
-    const catalog = demo ?? db;
-    switch (input.action) {
-      case "search":
-        return { ...catalog.search(input.query), demo: !!demo };
-      case "star":
-        catalog.star(input.url, input.starred);
-        return {};
-      case "history":
-        return catalog.history(input.url);
-      case "remove":
-        catalog.remove(input.url);
-        return {};
-      case "demo":
-        demo?.[Symbol.dispose]();
-        demo = input.enabled ? createDemo() : undefined;
-        return {};
-      case "close":
-        await browser.close();
-        return {};
-      case "open":
-        if (demo) throw new Error("请先退出示例");
-        return browser.open(input.url);
-      case "collect": {
-        if (demo) throw new Error("请先退出示例");
-        const { pages, saved } = await browser.collect({}, true);
-        return { pages, saved };
-      }
-      default:
-        throw new Error("无法识别的桌面命令");
-    }
-  }
 
   // All requests terminate in this context. Rental sites use a different browser.
   await context.route("**/*", async (route) => {
@@ -121,8 +102,7 @@ export async function openDesktop(
     )
       return route.abort();
     try {
-      const input = command.parse(request.postDataJSON());
-      const result = await run(input);
+      const result = await run(request.postDataJSON());
       return route.fulfill({ json: result });
     } catch (error) {
       const message =

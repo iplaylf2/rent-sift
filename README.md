@@ -50,21 +50,22 @@ pnpm desktop
 
 - [平台适配](packages/rentals/src/listings.ts) 管理域名、城市、列表和详情规则，解析月租并筛选。新增平台时注册条目并补充合成页面测试。
 - [本地房源库](packages/catalog/src/catalog.ts) 负责事务、租金历史、查询和平台冷却。数据库和桌面技术的取舍见[本地分析设计](docs/local-analysis.md)。
-- [SolidJS 2 桌面界面](apps/client/ui/app.tsx) 由 Vite 编译为本地静态资源。开发、浏览器测试和分发包共用[同一份构建配置](apps/client/vite.config.ts)。[桌面窗口](apps/client/src/window.ts) 与 [MCP 服务](apps/client/src/main.ts) 复用同一套采集流程。
+- [SolidJS 2 桌面界面](apps/renderer/src/app.tsx) 单独声明浏览器依赖，通过[桌面命令](apps/client/src/commands.ts)访问本机能力。开发、浏览器测试和分发包共用 [Vite 配置](apps/renderer/vite.config.ts)。
+- [Node 宿主](apps/client/src/window.ts)校验命令并执行查询，与 [MCP 服务](apps/client/src/main.ts) 复用同一套采集流程。`@rent-sift/client` 对界面只开放类型入口，命令名决定参数和返回类型。
 - [moon](.moon/workspace.yml) 按项目依赖图调度任务。运行 `pnpm exec moon projects` 查看项目，或用 `pnpm exec moon run catalog:test` 单独测试房源库。分支与迭代约定见 [AGENTS.md](AGENTS.md)。
 
-| 命令                | 用途                                                                                                                                                  |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm fix`          | 先用 Oxlint 安全修复，再用 Oxfmt 排版、整理导入和包清单。                                                                                             |
-| `pnpm lint`         | 执行类型感知的规则检查，使用适合[编程 Agent](https://oxc.rs/docs/guide/usage/coding-agents) 的逐行诊断，遇到警告即失败。                              |
-| `pnpm check`        | 本地和 CI 共用的只读检查，涵盖 Oxlint、Oxfmt、依赖检查、TypeScript 和单元测试。                                                                       |
-| `pnpm check:deps`   | [Knip](knip.json) 分别检查全量代码和生产入口的未使用文件、导出与依赖。[dependency-cruiser](.dependency-cruiser.ts) 检查循环引用、模块解析和分层约束。 |
-| `pnpm test`         | 运行 [Vitest](vitest.config.ts) 单元测试。可以追加路径筛选，例如 `pnpm test packages/catalog`。                                                       |
-| `pnpm test:watch`   | 在编辑期间按变更重跑相关单元测试。                                                                                                                    |
-| `pnpm test:browser` | 运行 Vitest 集成测试，在无头 Chromium 中用合成页面验证采集和桌面交互。                                                                                |
-| `pnpm build`        | 用 Vite 将桌面界面构建到 `apps/client/dist/ui/`。`pnpm desktop` 会自动执行此步骤。                                                                    |
+| 命令                | 用途                                                                                                                                          |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm fix`          | 先用 Oxlint 安全修复，再用 Oxfmt 排版、整理导入和包清单。                                                                                     |
+| `pnpm lint`         | 执行类型感知的规则检查，使用适合[编程 Agent](https://oxc.rs/docs/guide/usage/coding-agents) 的逐行诊断，遇到警告即失败。                      |
+| `pnpm check`        | 本地和 CI 共用的只读检查，涵盖 Oxlint、Oxfmt、依赖检查、TypeScript 和单元测试。                                                               |
+| `pnpm check:deps`   | [Knip](knip.json) 用常规和严格模式检查未使用文件、导出与依赖。[dependency-cruiser](.dependency-cruiser.ts) 检查循环引用、模块解析和分层约束。 |
+| `pnpm test`         | 运行 [Vitest](vitest.config.ts) 单元测试。可以追加路径筛选，例如 `pnpm test packages/catalog`。                                               |
+| `pnpm test:watch`   | 在编辑期间按变更重跑相关单元测试。                                                                                                            |
+| `pnpm test:browser` | 运行 Vitest 集成测试，在无头 Chromium 中用合成页面验证采集和桌面交互。                                                                        |
+| `pnpm build`        | 用 Vite 将桌面界面构建到 `apps/renderer/dist/`。`pnpm desktop` 会自动执行此步骤。                                                             |
 
-只改一个文件时，可依次运行 `pnpm lint:fix apps/client/ui/app.tsx`、`pnpm format apps/client/ui/app.tsx`。支持自动安装系统依赖的 Linux 环境可运行 `pnpm browser:install --with-deps`。
+只改一个文件时，可依次运行 `pnpm lint:fix apps/renderer/src/app.tsx`、`pnpm format apps/renderer/src/app.tsx`。支持自动安装系统依赖的 Linux 环境可运行 `pnpm browser:install --with-deps`。
 
 ## 打包与分发
 

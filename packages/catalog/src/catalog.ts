@@ -5,9 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { type Listing, sift } from "@rent-sift/rentals";
 
-import * as rows from "./rows.ts";
-
-export type { SavedListing, PricePoint } from "./rows.ts";
+import * as rows from "./report.ts";
 
 function catalogPath() {
   const home = homedir();
@@ -20,7 +18,7 @@ function catalogPath() {
   return resolve(process.env.RENT_SIFT_DATA_DIR || join(base, "rent-sift"), "rentals.sqlite3");
 }
 
-export type Search = {
+type Search = {
   platform?: string | undefined;
   city?: string | undefined;
   keyword?: string | undefined;
@@ -202,7 +200,7 @@ export class Catalog {
     this.#db.prepare("DELETE FROM listing WHERE url = ?").run(url);
   }
 
-  history(url: string) {
+  history(url: string): rows.History {
     return rows.prices.parse(
       this.#db.prepare("SELECT seen, rent FROM price WHERE url = ? ORDER BY id").all(url),
     );
@@ -270,7 +268,7 @@ export class Catalog {
     });
   }
 
-  search(query: Search = {}) {
+  search(query: Search = {}): rows.Report {
     // Keep the chart, counts and current page on the same snapshot while MCP writes.
     return this.#transaction("BEGIN", () => {
       const { from, values, stats } = this.#summary(query);
@@ -294,5 +292,3 @@ export class Catalog {
     this.#db.close();
   }
 }
-
-export type Report = ReturnType<Catalog["search"]>;

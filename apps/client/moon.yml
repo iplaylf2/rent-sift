@@ -3,10 +3,6 @@ dependsOn:
   - catalog
   - rentals
 tasks:
-  build:
-    command: vite build
-    deps: ["^:typecheck"]
-    outputs: ["dist/ui"]
   test-browser:
     command: vitest run --root ../.. --project integration $projectSource
     options:

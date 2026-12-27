@@ -1,0 +1,16 @@
+{
+  "name": "@rent-sift/renderer",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@lucide/solid": "1.96.0",
+    "@rent-sift/rentals": "workspace:*",
+    "@solidjs/web": "2.0.6",
+    "solid-js": "2.0.6"
+  },
+  "devDependencies": {
+    "@rent-sift/client": "workspace:*",
+    "@solidjs/vite-plugin": "3.0.1",
+    "vite": "8.4.6"
+  }
+}

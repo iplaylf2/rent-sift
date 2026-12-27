@@ -17,7 +17,6 @@ import {
   SlidersHorizontal,
   TrendingDown,
 } from "@lucide/solid";
-import type { Search as Query, Report, SavedListing } from "@rent-sift/catalog";
 import { platforms } from "@rent-sift/rentals";
 import { render } from "@solidjs/web";
 import {
@@ -33,11 +32,18 @@ import {
   type Element,
 } from "solid-js";
 
-import { call, date, errorText, money, platformName } from "./client.ts";
+import {
+  call,
+  date,
+  errorText,
+  money,
+  platformName,
+  type Query,
+  type SavedListing,
+} from "./client.ts";
 import { Capture, Details } from "./Dialogs.tsx";
 import { Change, CityArt, Overview } from "./Overview.tsx";
 
-type Summary = Report & { demo: boolean };
 const tabs = [
   ["全部房源", LayoutGrid],
   ["我的收藏", Heart],
@@ -74,7 +80,7 @@ function App() {
   const report = createDeferred(() => {
     const filters = query();
     const keyword = filters.keyword?.trim() || undefined;
-    return call<Summary>({ action: "search", query: { ...filters, keyword } });
+    return call("search", { ...filters, keyword });
   });
   const reload = () => {
     refresh(report).catch((reason) => setError(errorText(reason)));
@@ -89,7 +95,7 @@ function App() {
   }
   async function demo(enabled: boolean) {
     try {
-      await call({ action: "demo", enabled });
+      await call("demo", { enabled });
       setError("");
       setQuery({});
     } catch (e) {
@@ -98,7 +104,7 @@ function App() {
   }
   async function star(item: SavedListing) {
     try {
-      await call({ action: "star", url: item.url, starred: !item.starred });
+      await call("star", { url: item.url, starred: !item.starred });
       setError("");
       reload();
     } catch (e) {

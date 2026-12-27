@@ -69,7 +69,7 @@ for (const folder of readdirSync(join(compiled, "packages"))) {
   cpSync(join(compiled, "packages", folder, "src"), target, { recursive: true });
   writeFileSync(
     join(target, "package.json"),
-    JSON.stringify({ type, exports: entry.replace("./src/", "./").replace(/\.ts$/, ".js") }),
+    JSON.stringify({ type, exports: entry["."].replace("./src/", "./").replace(/\.ts$/, ".js") }),
   );
 }
 await buildUI(join(stage, "ui"));

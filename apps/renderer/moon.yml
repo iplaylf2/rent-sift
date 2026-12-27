@@ -1,0 +1,9 @@
+language: typescript
+dependsOn:
+  - client
+  - rentals
+tasks:
+  build:
+    command: vite build
+    deps: ["^:typecheck"]
+    outputs: ["dist"]

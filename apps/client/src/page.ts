@@ -1,12 +1,7 @@
 import { type Listing, type Platform, parseListing, platformFor } from "@rent-sift/rentals";
 import type { Page } from "patchright";
 
-export type PageReport = {
-  platform: string;
-  state: "ready" | "needs_human" | "unrecognized" | "unavailable" | "rate_limited" | "busy";
-  message: string;
-  retryAfterSeconds?: number;
-};
+import type { PageReport } from "./commands.ts";
 
 export function handoff(platform: string): PageReport {
   return {

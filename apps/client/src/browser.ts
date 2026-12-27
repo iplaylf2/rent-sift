@@ -2,7 +2,8 @@ import type { Catalog } from "@rent-sift/catalog";
 import { type Filters, type Listing, type Platform, platformFor, sift } from "@rent-sift/rentals";
 import { type BrowserContext, chromium, type Page } from "patchright";
 
-import { handoff, inspect, type PageReport } from "./page.ts";
+import type { PageReport } from "./commands.ts";
+import { handoff, inspect } from "./page.ts";
 
 const navigationInterval = 5_000;
 const minimumBackoff = 60_000;

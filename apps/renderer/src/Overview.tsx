@@ -1,8 +1,7 @@
 import { ArrowDown, ArrowUp } from "@lucide/solid";
-import type { Report, SavedListing } from "@rent-sift/catalog";
 import { For, createMemo } from "solid-js";
 
-import { money, platformName } from "./client.ts";
+import { money, platformName, type Report, type SavedListing } from "./client.ts";
 
 export function CityArt() {
   return (

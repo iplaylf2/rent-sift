@@ -97,17 +97,6 @@ test("desktop uses a private demo and saves only after manual verification", asy
     await button("浏览示例").waitFor();
     assert.equal(db.search().metrics.total, 0);
     assert.equal(requests, 1);
-    const status = await page.evaluate(
-      async () =>
-        (
-          await fetch("/command", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "sql", query: "SELECT 1" }),
-          })
-        ).status,
-    );
-    assert.equal(status, 400);
   } finally {
     await page.close();
     await closed;
@@ -167,6 +156,42 @@ test("filters keep focus and update the list and chart together", async () => {
     await page.getByRole("dialog").waitFor();
     await page.keyboard.press("Escape");
     await page.getByRole("dialog").waitFor({ state: "detached" });
+  } finally {
+    await page.close();
+    await closed;
+  }
+});
+
+test("the window rejects unknown commands and invalid parameters before changing the catalog", async () => {
+  using db = new Catalog(":memory:");
+  const url = "https://hz.5i5j.com/zufang/101.html";
+  db.save([
+    { url, platform: "5i5j", city: "杭州", title: "整租", details: "西湖", monthlyRent: 3000 },
+  ]);
+  const { page, closed } = await openDesktop(ui, db, true);
+  try {
+    for (const body of [
+      { action: "sql", params: { query: "SELECT 1" } },
+      { action: "star", params: { url, starred: "yes" } },
+      { action: "remove", params: { url, extra: true } },
+      { action: "remove", params: { url }, extra: true },
+    ]) {
+      const status = await page.evaluate(
+        async (input) =>
+          (
+            await fetch("/command", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(input),
+            })
+          ).status,
+        body,
+      );
+      assert.equal(status, 400);
+    }
+    const { items } = db.search();
+    assert.equal(items.length, 1);
+    assert.equal(items[0]?.starred, 0);
   } finally {
     await page.close();
     await closed;

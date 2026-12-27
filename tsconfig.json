@@ -16,5 +16,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["vitest.config.ts", ".dependency-cruiser.ts"]
+  "include": ["vitest.config.ts", ".dependency-cruiser.ts", "apps/*/vite.config.ts"]
 }

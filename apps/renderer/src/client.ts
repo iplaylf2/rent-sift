@@ -1,6 +1,10 @@
+import type { Desktop } from "@rent-sift/client";
 import { platforms } from "@rent-sift/rentals";
 
-import type { Command } from "../src/window.ts";
+export type Query = Desktop["search"]["params"];
+export type Report = Desktop["search"]["result"];
+export type SavedListing = Report["items"][number];
+export type PageReport = Desktop["open"]["result"];
 
 export const platformName = (id: string) => platforms.find((site) => site.id === id)?.name ?? id;
 export const money = (n: number | null) =>
@@ -14,11 +18,14 @@ export const date = (n: number) =>
   });
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : "操作失败");
 
-export async function call<T>(input: Command): Promise<T> {
+export async function call<K extends keyof Desktop>(
+  action: K,
+  params: Desktop[K]["params"],
+): Promise<Desktop[K]["result"]> {
   const response = await fetch("/command", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
+    body: JSON.stringify({ action, params }),
   });
   const data = await response.json();
   if (!response.ok) throw Error(data.message);

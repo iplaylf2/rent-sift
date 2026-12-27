@@ -2,5 +2,7 @@
   "name": "@rent-sift/rentals",
   "private": true,
   "type": "module",
-  "exports": "./src/listings.ts"
+  "exports": {
+    ".": "./src/listings.ts"
+  }
 }

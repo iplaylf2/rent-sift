@@ -4,7 +4,7 @@ import { build } from "vite";
 
 export async function buildUI(outDir: string) {
   await build({
-    configFile: resolve(import.meta.dirname, "../vite.config.ts"),
+    root: resolve(import.meta.dirname, "../../renderer"),
     configLoader: "native",
     logLevel: "warn",
     build: { outDir },

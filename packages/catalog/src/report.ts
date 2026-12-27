@@ -17,11 +17,9 @@ const listing = z.strictObject({
   previousRent: rent,
 }) satisfies z.ZodType<Listing>;
 export const listings = listing.array();
-export type SavedListing = z.infer<typeof listing>;
 
 const price = z.strictObject({ seen: z.int(), rent });
 export const prices = price.array();
-export type PricePoint = z.infer<typeof price>;
 
 export const metrics = z.strictObject({
   total: count,
@@ -35,3 +33,16 @@ export const metrics = z.strictObject({
 });
 export const sources = z.strictObject({ platform: z.string(), total: count, median: rent }).array();
 export const buckets = z.strictObject({ start: count, total: count }).array();
+
+export type History = z.output<typeof prices>;
+
+export type Report = {
+  metrics: z.output<typeof metrics>;
+  sources: z.output<typeof sources>;
+  buckets: z.output<typeof buckets>;
+  step: number;
+  items: z.output<typeof listings>;
+  cities: string[];
+  page: number;
+  pageCount: number;
+};

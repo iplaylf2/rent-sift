@@ -2,7 +2,12 @@
   "name": "@rent-sift/catalog",
   "private": true,
   "type": "module",
-  "exports": "./src/catalog.ts",
+  "exports": {
+    ".": "./src/catalog.ts",
+    "./report": {
+      "types": "./src/report.ts"
+    }
+  },
   "dependencies": {
     "@rent-sift/rentals": "workspace:*",
     "zod": "4.6.7"

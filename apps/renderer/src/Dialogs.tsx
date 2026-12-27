@@ -1,10 +1,16 @@
 import { Check, Copy, Trash2, X } from "@lucide/solid";
-import type { PricePoint, SavedListing } from "@rent-sift/catalog";
 import { platforms } from "@rent-sift/rentals";
 import { createMemo, createSignal, For, Loading, onSettled, type Element } from "solid-js";
 
-import type { PageReport } from "../src/page.ts";
-import { call, date, errorText, money, platformName } from "./client.ts";
+import {
+  call,
+  date,
+  errorText,
+  money,
+  platformName,
+  type PageReport,
+  type SavedListing,
+} from "./client.ts";
 import { Change } from "./Overview.tsx";
 
 function Dialog(props: { title: string; onClose: () => void; children: Element }) {
@@ -45,10 +51,10 @@ export function Capture(props: { onClose: () => void; refresh: () => void }) {
     setBusy(true);
     try {
       if (action === "open") {
-        const result = await call<PageReport>({ action, url: url().trim() });
+        const result = await call(action, { url: url().trim() });
         setMessages([guidance(result)]);
       } else if (action === "collect") {
-        const { pages, saved } = await call<{ pages: PageReport[]; saved: number }>({ action });
+        const { pages, saved } = await call(action, {});
         setMessages([
           `本次保存或更新 ${saved} 套房源`,
           ...pages
@@ -57,7 +63,7 @@ export function Capture(props: { onClose: () => void; refresh: () => void }) {
         ]);
         props.refresh();
       } else {
-        await call({ action });
+        await call(action, {});
         setMessages(["采集窗口已关闭。"]);
       }
     } catch (e) {
@@ -127,7 +133,7 @@ export function Details(props: {
   const [confirm, setConfirm] = createSignal(false);
   const [copied, setCopied] = createSignal(false);
   const [error, setError] = createSignal("");
-  const history = createMemo(() => call<PricePoint[]>({ action: "history", url: props.item.url }));
+  const history = createMemo(() => call("history", { url: props.item.url }));
 
   async function remove() {
     if (!confirm()) {
@@ -135,7 +141,7 @@ export function Details(props: {
       return;
     }
     try {
-      await call({ action: "remove", url: props.item.url });
+      await call("remove", { url: props.item.url });
       props.refresh();
       props.onClose();
     } catch (e) {
