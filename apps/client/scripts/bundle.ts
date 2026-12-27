@@ -106,18 +106,27 @@ for (const [file, entry] of [
 
 const archive = `${name}.${windows ? "zip" : "tar.gz"}`;
 const path = join(output, archive);
+for (const file of readdirSync(stage, { recursive: true, encoding: "utf8" })) {
+  assert.doesNotMatch(
+    basename(file),
+    /^(?:\.env(?:\..*)?|\.local|.*\.sqlite3(?:-.*)?|Cookies|History|Login Data)$/i,
+    "安装包包含本机配置、数据库或浏览器数据",
+  );
+}
 execFileSync("tar", [windows ? "-acf" : "-czf", path, "-C", temp.path, name]);
 
 // Unpack outside the workspace so its node_modules cannot mask missing dependencies.
 using check = mkdtempDisposableSync(join(tmpdir(), "rent-sift check-"));
 execFileSync("tar", ["-xf", path, "-C", check.path]);
 const unpacked = join(check.path, name);
+const env = { ...process.env, RENT_SIFT_DATA_DIR: join(check.path, "data") };
 execFileSync(join(unpacked, node), [join(unpacked, "setup.js"), "--config-only"]);
 const config = JSON.parse(readFileSync(join(unpacked, "rent-sift.mcp.json"), "utf8"));
 const { command, args } = config.mcpServers["rent-sift"];
 assert.equal(command, realpathSync(join(unpacked, node)));
 const response = execFileSync(command, args, {
   cwd: unpacked,
+  env,
   timeout: 15000,
   input: `${JSON.stringify({
     jsonrpc: "2.0",
@@ -140,13 +149,15 @@ execFileSync(
     "--input-type=module",
     "-e",
     `
+  import assert from "node:assert/strict";
   import { Catalog } from "@rent-sift/catalog";
   import "./desktop.js";
-  using db = new Catalog(":memory:");
-  db.search();
+  using db = new Catalog();
+  assert.equal(db.getPreferences(), null);
+  assert.equal(db.search().metrics.total, 0);
 `,
   ],
-  { cwd: unpacked },
+  { cwd: unpacked, env },
 );
 const hash = createHash("sha256").update(readFileSync(path)).digest("hex");
 writeFileSync(`${path}.sha256`, `${hash}  ${archive}\n`);

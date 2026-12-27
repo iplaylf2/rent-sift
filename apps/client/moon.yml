@@ -1,6 +1,7 @@
 language: typescript
 dependsOn:
   - catalog
+  - platforms
   - rentals
 tasks:
   test-browser:

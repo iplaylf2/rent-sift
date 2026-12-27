@@ -1,6 +1,7 @@
 language: typescript
 dependsOn:
   - client
+  - platforms
   - rentals
 tasks:
   build:

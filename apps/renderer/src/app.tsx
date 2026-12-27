@@ -17,7 +17,7 @@ import {
   SlidersHorizontal,
   TrendingDown,
 } from "@lucide/solid";
-import { platforms } from "@rent-sift/rentals/platforms";
+import { platforms } from "@rent-sift/platforms";
 import { render } from "@solidjs/web";
 import {
   createDeferred,

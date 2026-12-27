@@ -4,14 +4,13 @@ import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import {
-  bedroomCount,
   type Filters,
   type Listing,
   type Preferences,
   preferences,
-  rentalType,
-  sift,
+  uniqueListings,
 } from "@rent-sift/rentals";
+import { bedroomCount, rentalType } from "@rent-sift/rentals/text";
 
 import * as rows from "./report.ts";
 
@@ -70,7 +69,13 @@ const preferencesSchema = `
     id INTEGER PRIMARY KEY CHECK (id = 1),
     data TEXT NOT NULL CHECK (json_valid(data))
   ) STRICT;
-  PRAGMA user_version = 2;
+`;
+
+const schemaVersion = 3;
+const layoutSchema = `
+  ALTER TABLE listing ADD COLUMN rentalType TEXT CHECK (rentalType IN ('整租', '合租'));
+  ALTER TABLE listing ADD COLUMN bedrooms INTEGER CHECK (bedrooms > 0);
+  PRAGMA user_version = ${schemaVersion};
 `;
 
 const orders = {
@@ -99,8 +104,6 @@ export class Catalog {
     });
     try {
       this.#initialize(readOnly && !memory);
-      this.#db.function("rental_type", { deterministic: true }, (text) => rentalType(String(text)));
-      this.#db.function("bedrooms", { deterministic: true }, (text) => bedroomCount(String(text)));
       if (readOnly && memory) this.#db.exec("PRAGMA query_only=ON");
     } catch (error) {
       this.#db.close();
@@ -109,7 +112,15 @@ export class Catalog {
   }
 
   #version() {
-    return this.#db.prepare("PRAGMA user_version").get()?.user_version;
+    const version = Number(this.#db.prepare("PRAGMA user_version").get()?.user_version);
+    if (!Number.isInteger(version) || version < 0 || version > schemaVersion)
+      throw new Error("房源库版本不匹配，请使用相应版本的 Rent Sift。");
+    return version;
+  }
+
+  #legacyLayout() {
+    this.#db.function("rental_type", { deterministic: true }, (text) => rentalType(String(text)));
+    this.#db.function("bedrooms", { deterministic: true }, (text) => bedroomCount(String(text)));
   }
 
   #initialize(readOnly: boolean) {
@@ -118,16 +129,22 @@ export class Catalog {
     // handler when upgrading the journal lock. Only retry the local initialization.
     while (true) {
       const current = this.#version();
-      if (current === 2 || (readOnly && current === 1)) return;
-      if (current !== 0 && current !== 1)
-        throw new Error("房源库版本不匹配，请使用相应版本的 Rent Sift。");
+      if (current === schemaVersion) return;
+      if (readOnly && current !== 0) return this.#legacyLayout();
       if (!readOnly) {
         try {
           this.#db.exec("PRAGMA journal_mode=WAL");
           this.#transaction("BEGIN IMMEDIATE", () => {
             const version = this.#version();
+            if (version === schemaVersion) return;
             if (version === 0) this.#db.exec(schema);
-            if (version === 0 || version === 1) this.#db.exec(preferencesSchema);
+            if (version < 2) this.#db.exec(preferencesSchema);
+            this.#db.exec(layoutSchema);
+            if (version !== 0) {
+              this.#legacyLayout();
+              this.#db.exec(`UPDATE listing SET rentalType=rental_type(title || ' ' || details),
+                bedrooms=bedrooms(title || ' ' || details)`);
+            }
           });
           continue;
         } catch (error) {
@@ -201,17 +218,18 @@ export class Catalog {
   }
 
   save(listings: Listing[], seen = Date.now()) {
-    const matches = sift(listings);
-    if (!matches.length) return 0;
+    const unique = uniqueListings(listings);
+    if (!unique.length) return 0;
     return this.#transaction("BEGIN IMMEDIATE", () => {
       const upsert = this.#db.prepare(`
-        INSERT INTO listing(url, platform, city, title, details, monthlyRent, firstSeen, lastSeen)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO listing(url, platform, city, title, details, monthlyRent, rentalType, bedrooms, firstSeen, lastSeen)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(url) DO UPDATE SET city=excluded.city, title=excluded.title, details=excluded.details,
+          rentalType=excluded.rentalType, bedrooms=excluded.bedrooms,
           monthlyRent=excluded.monthlyRent, lastSeen=excluded.lastSeen
         WHERE excluded.lastSeen >= listing.lastSeen`);
       let saved = 0;
-      for (const item of matches) {
+      for (const item of unique) {
         saved += Number(
           upsert.run(
             item.url,
@@ -220,6 +238,8 @@ export class Catalog {
             item.title,
             item.details,
             item.monthlyRent,
+            item.rentalType,
+            item.bedrooms,
             seen,
             seen,
           ).changes,
@@ -255,11 +275,11 @@ export class Catalog {
       values.push(query.platform);
     }
     if (query.rentalType) {
-      conditions.push("rental_type(title || ' ' || details) = ?");
+      conditions.push("rentalType = ?");
       values.push(query.rentalType);
     }
     if (query.bedrooms !== undefined) {
-      conditions.push("bedrooms(title || ' ' || details) = ?");
+      conditions.push("bedrooms = ?");
       values.push(query.bedrooms);
     }
     if (query.keyword) {
@@ -276,7 +296,13 @@ export class Catalog {
     }
     if (query.starred) conditions.push("starred = 1");
     if (query.reduced) conditions.push("monthlyRent < previousRent");
-    const from = `FROM current_listing ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""}`;
+    // An older database may be opened read-only before the first writer upgrades it.
+    const source =
+      this.#version() === schemaVersion
+        ? "current_listing"
+        : `(SELECT *, rental_type(title || ' ' || details) AS rentalType,
+           bedrooms(title || ' ' || details) AS bedrooms FROM current_listing)`;
+    const from = `FROM ${source} ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""}`;
     const metrics = rows.metrics.parse(
       this.#db
         .prepare(`SELECT count(*) total, count(DISTINCT city) cityCount, count(monthlyRent) priced,

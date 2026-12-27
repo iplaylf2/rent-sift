@@ -7,17 +7,19 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { Catalog } from "@rent-sift/catalog";
-import { sift } from "@rent-sift/rentals";
+import { type Listing, matches } from "@rent-sift/rentals";
 import { test } from "vitest";
 
-function listing(id: number, monthlyRent: number | null) {
+function listing(id: number, monthlyRent: number | null): Listing {
   return {
-    url: `https://hz.5i5j.com/zufang/${id}.html`,
-    platform: "5i5j",
+    url: `https://alpha.invalid/home/${id}`,
+    platform: "alpha",
     city: "杭州",
     title: "整租·西苑",
     details: "西湖区 65㎡",
     monthlyRent,
+    rentalType: "整租",
+    bedrooms: null,
   };
 }
 
@@ -53,40 +55,46 @@ test("connections share a durable catalog, preserve stars and record price trans
   assert.equal(reopened.search().metrics.total, 0);
 });
 
-test("an existing catalog gains portable preferences without losing listings, history or cooldowns", () => {
+test.each([1, 2])("upgrading schema %i preserves history, preferences and cooldowns", (version) => {
   using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-"));
   const path = join(dir.path, "catalog.sqlite3");
-  const rows = [
-    { ...listing(1, 2300), details: "两室一厅" },
-    { ...listing(2, 3400), details: "2 居室", platform: "another" },
-    { ...listing(3, 3200), details: "2室1厅", title: "合租" },
+  const filters = { city: "杭州", rentalType: "整租", bedrooms: 2 } as const;
+  const rows: Listing[] = [
+    { ...listing(1, 2300), bedrooms: 2, details: "两室一厅" },
+    { ...listing(2, 3400), bedrooms: 2, details: "2 居室", platform: "another" },
+    { ...listing(3, 3200), bedrooms: 2, rentalType: "合租", details: "2室1厅", title: "合租" },
     listing(4, 2800),
   ];
   {
     using db = new Catalog(path);
     db.save(rows);
-    db.pause("5i5j", 42000);
+    if (version === 2) db.setPreferences({ filters });
+    db.pause("alpha", 42000);
   }
   {
     using legacy = new DatabaseSync(path);
-    legacy.exec("DROP TABLE preferences; PRAGMA user_version = 1");
+    legacy.exec(
+      "ALTER TABLE listing DROP COLUMN rentalType; ALTER TABLE listing DROP COLUMN bedrooms",
+    );
+    if (version === 1) legacy.exec("DROP TABLE preferences");
+    legacy.exec(`PRAGMA user_version = ${version}`);
   }
   using reader = new Catalog(path, { readOnly: true });
-  assert.equal(reader.getPreferences(), null);
-  const filters = { city: "杭州", rentalType: "整租", bedrooms: 2 } as const;
+  assert.deepEqual(reader.getPreferences(), version === 1 ? null : { filters });
+  assert.equal(reader.search(filters).metrics.total, 2);
   {
     using writer = new Catalog(path);
-    writer.setPreferences({ filters });
+    if (version === 1) writer.setPreferences({ filters });
   }
   using reopened = new Catalog(path);
   assert.deepEqual(reopened.getPreferences(), { filters });
   assert.deepEqual(reader.getPreferences(), { filters });
-  assert.equal(reader.blockedUntil("5i5j"), 42000);
+  assert.equal(reader.blockedUntil("alpha"), 42000);
   assert.equal(reader.history(rows[0]!.url).length, 1);
   assert.equal(reader.analyze(filters).metrics.total, 2);
   assert.deepEqual(
     reader.search(filters).items.map((row) => row.url),
-    sift(rows, filters).map((row) => row.url),
+    rows.filter((item) => matches(item, filters)).map((row) => row.url),
   );
 });
 
@@ -98,9 +106,9 @@ test("aggregates share filter scope, exclude unknown prices and treat search tex
     listing(3, null),
     {
       ...listing(4, 9200),
-      platform: "lianjia",
+      platform: "beta",
       city: "北京",
-      url: "https://bj.lianjia.com/zufang/BJ88.html",
+      url: "https://beta.invalid/home/88",
     },
   ]);
   assert.equal(db.search().metrics.cityCount, 2);
@@ -120,7 +128,7 @@ test("aggregates share filter scope, exclude unknown prices and treat search tex
     ],
   );
   assert.equal(report.sources[0]?.median, 3500);
-  assert.equal(db.search({ platform: "5i5j", maxRent: 3200 }).metrics.total, 1);
+  assert.equal(db.search({ platform: "alpha", maxRent: 3200 }).metrics.total, 1);
   assert.equal(db.search({ keyword: "%' OR 1=1 --" }).metrics.total, 0);
   assert.equal(db.search({ minRent: 10000 }).metrics.median, null);
 });

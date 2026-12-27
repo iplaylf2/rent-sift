@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 
 import { Catalog } from "@rent-sift/catalog";
+import type { Platform } from "@rent-sift/platforms";
+import { matches } from "@rent-sift/rentals";
 import { chromium, type Route } from "patchright";
 import { test, type TestContext } from "vitest";
 
 import { RentalBrowser } from "../src/browser.ts";
+import { inspect } from "../src/page.ts";
 
 const lianjia = "https://bj.lianjia.com/zufang/";
 const woaiwojia = "https://bj.5i5j.com/zufang/";
@@ -200,4 +203,49 @@ test("login never submits a form, follows an external link, or clicks through a 
   await tab.setContent('<a href="/login/">登录</a><div role="dialog">人机验证</div>');
   assert.equal((await client.open(lianjia, true)).state, "needs_human");
   assert.deepEqual(requests, [lianjia]);
+});
+
+test("an independent adapter can provide structured facts without changing filtering or storage", async (t) => {
+  const source: Platform = {
+    id: "sample",
+    name: "示例平台",
+    example: "https://sample.invalid/homes/",
+    host: /^sample\.invalid$/,
+    listPath: /^\/homes\/$/,
+    detailPath: /^\/units\/\d+$/,
+    city: () => "示例城",
+    listUrl: () => "https://sample.invalid/homes/",
+    selectors: { card: "article", link: "a", price: "strong", details: "code" },
+    readCard({ title, price, details }, city) {
+      const [type, count] = details.split("/");
+      return {
+        city,
+        title,
+        details: "",
+        monthlyRent: Number(price),
+        rentalType: type === "whole" ? "整租" : null,
+        bedrooms: Number(count),
+      };
+    },
+  };
+  const { context, db, requests } = await session(t, (route) =>
+    route.fulfill(
+      html(
+        '<article><a href="/units/3?ref=example">Garden</a><strong>3700</strong><code>whole/3</code></article>' +
+          '<article><a href="/units/4">Invalid</a><strong>3700</strong><code>whole/-1</code></article>',
+      ),
+    ),
+  );
+  const tab = await context.newPage();
+  await tab.goto(source.example);
+  const { listings } = await inspect(tab, source, "collect");
+  assert.equal(listings.length, 1);
+  const query = { city: "示例城", rentalType: "整租", bedrooms: 3 } as const;
+  assert.ok(matches(listings[0]!, query));
+  db.save(listings);
+  const stored = db.search(query).items[0];
+  assert.equal(stored?.url, "https://sample.invalid/units/3");
+  assert.equal(stored?.bedrooms, 3);
+  assert.equal(stored?.rentalType, "整租");
+  assert.deepEqual(requests, [source.example]);
 });

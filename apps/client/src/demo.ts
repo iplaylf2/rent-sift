@@ -1,5 +1,6 @@
 import { Catalog } from "@rent-sift/catalog";
-import { platforms } from "@rent-sift/rentals/platforms";
+import { platforms } from "@rent-sift/platforms";
+import type { Listing } from "@rent-sift/rentals";
 
 export function createDemo() {
   const demo = new Catalog(":memory:");
@@ -33,12 +34,16 @@ export function createDemo() {
   const now = Date.now();
   prices.forEach((rent, i) => {
     const shared = rent < 3000;
-    const layout = shared ? "主卧" : rent >= 5000 ? "3室2厅" : rent >= 3800 ? "2室1厅" : "1室1厅";
-    const item = {
+    const bedrooms = shared ? null : rent >= 5000 ? 3 : rent >= 3800 ? 2 : 1;
+    const layout = bedrooms === null ? "主卧" : `${bedrooms}室${bedrooms === 3 ? 2 : 1}厅`;
+    const rentalType = shared ? "合租" : "整租";
+    const item: Listing = {
+      rentalType,
+      bedrooms,
       city: "杭州",
       platform: platforms[(i + Math.floor(i / 4) + 1) % platforms.length]!.id,
       url: `https://hz.example.invalid/${i}`,
-      title: `${shared ? "合租" : "整租"} · ${names[i % names.length]} ${layout}`,
+      title: `${rentalType} · ${names[i % names.length]} ${layout}`,
       details: `${areas[i % areas.length]} · ${shared ? 16 + (i % 6) : Math.round(rent / 65)}㎡ · ${i % 2 ? "南北" : "朝南"} · ${i % 3 ? "中楼层" : "高楼层"}`,
       monthlyRent: rent,
     };

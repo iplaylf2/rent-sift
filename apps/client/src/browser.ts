@@ -1,6 +1,6 @@
 import type { Catalog } from "@rent-sift/catalog";
-import { type Filters, type Listing, sift } from "@rent-sift/rentals";
-import { type Platform, platformFor } from "@rent-sift/rentals/platforms";
+import { type Platform, platformFor } from "@rent-sift/platforms";
+import { type Filters, type Listing, matches, uniqueListings } from "@rent-sift/rentals";
 import { type BrowserContext, chromium, type Page } from "patchright";
 
 import type { PageReport } from "./commands.ts";
@@ -182,11 +182,11 @@ export class RentalBrowser {
       listings.push(...result.listings);
     }
     if (!pages.length) throw new Error("请先打开租房列表。");
-    const matches = sift(listings, filters);
+    const selected = uniqueListings(listings).filter((item) => matches(item, filters));
     return {
       pages,
-      listings: matches,
-      saved: save ? this.#catalog().save(matches) : 0,
+      listings: selected,
+      saved: save ? this.#catalog().save(selected) : 0,
     };
   }
 

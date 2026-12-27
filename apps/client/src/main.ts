@@ -1,8 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { Catalog } from "@rent-sift/catalog";
+import { platforms } from "@rent-sift/platforms";
 import { filters, preferences as preferencesSchema } from "@rent-sift/rentals";
-import { platforms } from "@rent-sift/rentals/platforms";
 import * as z from "zod";
 
 import { RentalBrowser } from "./browser.ts";

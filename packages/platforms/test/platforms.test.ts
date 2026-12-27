@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { parseListing, platformFor, platforms } from "@rent-sift/rentals/platforms";
+import { parseListing, platformFor, platforms } from "@rent-sift/platforms";
 import { test } from "vitest";
 
 test("platform examples resolve to distinct registered platforms", () => {
@@ -54,6 +54,8 @@ test("validate detail links and keep non-monthly prices unknown", () => {
     title: "整租 两居",
     url: "https://bj.lianjia.com/zufang/BJ100.html",
     monthlyRent: 4300,
+    bedrooms: 2,
+    rentalType: "整租",
     details: "朝阳",
   });
   for (const href of ["javascript:alert(1)", "//example.org/zufang/1.html", "/zufang/pg2/"]) {
@@ -66,16 +68,17 @@ test("validate detail links and keep non-monthly prices unknown", () => {
 
 test("city links round-trip on each platform without guessing unknown city codes", () => {
   for (const site of platforms) {
-    for (const name of ["北京", "苏州"]) {
-      const url = site.listUrl(name);
-      assert.ok(url);
-      assert.equal(platformFor(new URL(url)), site);
-      assert.equal(site.city(new URL(url)), name);
-    }
+    const name = site.city(new URL(site.example));
+    const url = site.listUrl(name);
+    assert.ok(url);
+    assert.equal(platformFor(new URL(url)), site);
+    assert.equal(site.city(new URL(url)), name);
     assert.equal(site.listUrl("未知城市"), undefined);
   }
-  assert.deepEqual(
-    platforms.map((site) => site.listUrl("深圳")),
-    [undefined, "https://sz.lianjia.com/zufang/"],
-  );
+  const a = platformFor(new URL("https://sz.5i5j.com/zufang/"));
+  const b = platformFor(new URL("https://su.lianjia.com/zufang/"));
+  assert.ok(a && b);
+  assert.equal(a.listUrl("深圳"), undefined);
+  assert.equal(b.listUrl("深圳"), "https://sz.lianjia.com/zufang/");
+  assert.equal(b.listUrl("苏州"), "https://su.lianjia.com/zufang/");
 });

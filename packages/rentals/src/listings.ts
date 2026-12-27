@@ -1,21 +1,32 @@
 import * as z from "zod";
 
-export type Listing = {
-  city: string;
-  platform: string;
-  url: string;
-  title: string;
-  monthlyRent: number | null;
-  details: string;
-};
+const rentalType = z.enum(["整租", "合租"]);
+const bedrooms = z.int().positive();
+
+const rental = z.strictObject({
+  city: z.string().min(1),
+  title: z.string().min(1),
+  details: z.string(),
+  monthlyRent: z.number().positive().nullable(),
+  rentalType: rentalType.nullable(),
+  bedrooms: bedrooms.nullable(),
+});
+
+export const listing = rental.extend({
+  platform: z.string().min(1),
+  url: z.url({ protocol: /^https$/ }),
+});
+
+export type Rental = z.output<typeof rental>;
+export type Listing = z.output<typeof listing>;
 
 export const filters = z
   .strictObject({
     city: z.string().trim().min(1).optional().describe("城市名称，例如北京，不带市字后缀"),
     minRent: z.number().nonnegative().optional().describe("每月租金下限（元）"),
     maxRent: z.number().positive().optional().describe("每月租金上限（元）"),
-    rentalType: z.enum(["整租", "合租"]).optional().describe("出租方式，排除未标明的房源"),
-    bedrooms: z.int().positive().optional().describe("居室数量，例如二居室填 2，排除未标明的房源"),
+    rentalType: rentalType.optional().describe("出租方式，排除未标明的房源"),
+    bedrooms: bedrooms.optional().describe("居室数量，例如二居室填 2，排除未标明的房源"),
     keyword: z.string().trim().min(1).optional().describe("标题或房源描述必须包含的连续文字"),
   })
   .refine(
@@ -60,39 +71,25 @@ export const preferences = z
 export type Filters = z.output<typeof filters>;
 export type Preferences = z.output<typeof preferences>;
 
-export function rentalType(text: string) {
-  const whole = text.includes("整租");
-  const shared = text.includes("合租");
-  if (whole === shared) return null;
-  return whole ? "整租" : "合租";
+export function matches(item: Rental, query: Filters) {
+  if (query.city !== undefined && item.city !== query.city) return false;
+  if (query.rentalType !== undefined && item.rentalType !== query.rentalType) return false;
+  if (query.bedrooms !== undefined && item.bedrooms !== query.bedrooms) return false;
+  if (
+    query.minRent !== undefined &&
+    (item.monthlyRent === null || item.monthlyRent < query.minRent)
+  )
+    return false;
+  if (
+    query.maxRent !== undefined &&
+    (item.monthlyRent === null || item.monthlyRent > query.maxRent)
+  )
+    return false;
+  return (
+    !query.keyword || item.title.includes(query.keyword) || item.details.includes(query.keyword)
+  );
 }
 
-export function bedroomCount(text: string) {
-  const counts = new Set<number>();
-  for (const match of text.matchAll(
-    /(?<![\d零一二两三四五六七八九十])([1-9]\d*|[一二两三四五六七八九十])\s*(?:室|居室?)/gu,
-  )) {
-    const value = match[1]!;
-    const count = Number(value) || "零一二三四五六七八九十".indexOf(value.replace("两", "二"));
-    if (Number.isSafeInteger(count)) counts.add(count);
-  }
-  return counts.size === 1 ? (counts.values().next().value ?? null) : null;
-}
-
-export function sift(
-  listings: Listing[],
-  { city, minRent, maxRent, keyword, rentalType: type, bedrooms }: Filters = {},
-) {
-  const unique = new Map(listings.map((item) => [item.url, item]));
-  return [...unique.values()].filter((item) => {
-    if (city !== undefined && item.city !== city) return false;
-    if (minRent !== undefined && (item.monthlyRent === null || item.monthlyRent < minRent))
-      return false;
-    if (maxRent !== undefined && (item.monthlyRent === null || item.monthlyRent > maxRent))
-      return false;
-    const text = `${item.title} ${item.details}`;
-    if (type !== undefined && rentalType(text) !== type) return false;
-    if (bedrooms !== undefined && bedroomCount(text) !== bedrooms) return false;
-    return !keyword || item.title.includes(keyword) || item.details.includes(keyword);
-  });
+export function uniqueListings(listings: Listing[]) {
+  return [...new Map(listings.map((item) => [item.url, item])).values()];
 }

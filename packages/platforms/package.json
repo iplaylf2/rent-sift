@@ -1,0 +1,11 @@
+{
+  "name": "@rent-sift/platforms",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/platforms.ts"
+  },
+  "dependencies": {
+    "@rent-sift/rentals": "workspace:*"
+  }
+}

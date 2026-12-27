@@ -231,6 +231,9 @@ importers:
       '@rent-sift/catalog':
         specifier: workspace:*
         version: link:../../packages/catalog
+      '@rent-sift/platforms':
+        specifier: workspace:*
+        version: link:../../packages/platforms
       '@rent-sift/rentals':
         specifier: workspace:*
         version: link:../../packages/rentals
@@ -250,6 +253,9 @@ importers:
       '@lucide/solid':
         specifier: 1.96.0
         version: 1.96.0(solid-js@2.0.6)
+      '@rent-sift/platforms':
+        specifier: workspace:*
+        version: link:../../packages/platforms
       '@rent-sift/rentals':
         specifier: workspace:*
         version: link:../../packages/rentals
@@ -278,6 +284,12 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
+
+  packages/platforms:
+    dependencies:
+      '@rent-sift/rentals':
+        specifier: workspace:*
+        version: link:../rentals
 
   packages/rentals:
     dependencies:

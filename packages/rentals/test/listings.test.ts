@@ -1,56 +1,60 @@
 import assert from "node:assert/strict";
 
-import { sift } from "@rent-sift/rentals";
+import { type Rental, listing, matches, preferences, uniqueListings } from "@rent-sift/rentals";
+import { bedroomCount, rentalType } from "@rent-sift/rentals/text";
 import { test } from "vitest";
 
-test("deduplicate by listing URL and apply the monthly budget and keyword together", () => {
-  const listing = {
-    platform: "lianjia",
-    city: "北京",
-    url: "https://bj.lianjia.com/zufang/BJ100.html",
-    title: "整租",
-    monthlyRent: 4300,
-    details: "朝阳",
-  };
-  const unknown = {
-    ...listing,
-    url: "https://bj.lianjia.com/zufang/BJ101.html",
-    monthlyRent: null,
-  };
-  assert.deepEqual(sift([listing, listing, unknown], { maxRent: 4300, keyword: "朝阳" }), [
-    listing,
-  ]);
-  assert.deepEqual(sift([listing], { maxRent: 4299 }), []);
-  assert.deepEqual(sift([listing], { keyword: "合租" }), []);
-  assert.deepEqual(sift([listing, unknown], { keyword: "整租" }), [listing, unknown]);
-});
+const home: Rental = {
+  city: "示例市",
+  title: "花园公寓",
+  monthlyRent: 4100,
+  details: "电梯 · 南向",
+  rentalType: "整租",
+  bedrooms: 2,
+};
 
-test("portable filters keep transit destinations separate from mandatory text", () => {
-  const listing = {
-    platform: "new-source",
-    url: "https://new-source.example/listing",
-    city: "上海",
-    title: "整租 · 花园",
-    monthlyRent: 4100,
-    details: "2室1厅1卫 · 地铁直达",
-  };
-  const query = { city: "上海", rentalType: "整租", bedrooms: 2, minRent: 4100 } as const;
-  for (const details of ["2室1厅1卫", "2 居", "二居室", "两居", "两室一厅"]) {
-    const item = { ...listing, details };
-    assert.deepEqual(sift([item], query), [item]);
-  }
-  for (const changes of [
-    { title: "合租" },
-    { title: "合租或整租" },
-    { title: "花园" },
-    { city: "北京" },
-    { details: "12室" },
-    { details: "三居" },
-    { details: "两室可改三居" },
-    { details: "未知" },
+test("matching uses structured facts without requiring a platform, URL or destination keywords", () => {
+  const { filters } = preferences.parse({
+    filters: { city: "示例市", rentalType: "整租", bedrooms: 2, minRent: 4100, maxRent: 4100 },
+    publicTransit: [{ destination: "中央公园" }],
+  });
+  assert.ok(matches(home, filters));
+  const changes: Partial<Rental>[] = [
+    { rentalType: "合租" },
+    { rentalType: null },
+    { city: "另一座城" },
+    { bedrooms: 12 },
+    { bedrooms: 1 },
+    { bedrooms: null, title: "整租·两室" },
     { monthlyRent: null },
     { monthlyRent: 4099 },
-  ]) {
-    assert.deepEqual(sift([{ ...listing, ...changes }], query), []);
-  }
+    { monthlyRent: 4101 },
+  ];
+  for (const fields of changes) assert.equal(matches({ ...home, ...fields }, filters), false);
+});
+
+test("sifting deduplicates one source link and preserves separate offers for the same home", () => {
+  const a = listing.parse({ ...home, platform: "a", url: "https://a.invalid/item/1" });
+  const b = listing.parse({
+    ...home,
+    platform: "b",
+    url: "https://b.invalid/item/1",
+    monthlyRent: null,
+  });
+  assert.deepEqual(uniqueListings([a, a, b]), [a, b]);
+  assert.ok(matches(a, { keyword: "花园" }));
+  assert.ok(matches(b, { keyword: "南向" }));
+  assert.equal(matches(a, { keyword: "北向" }), false);
+  assert.equal(listing.safeParse({ ...a, bedrooms: -1 }).success, false);
+});
+
+test("free text normalization keeps conflicting and missing facts unknown", () => {
+  for (const text of ["2室1厅1卫", "2 居", "二居室", "两居", "两室一厅"])
+    assert.equal(bedroomCount(text), 2);
+  assert.equal(bedroomCount("12室"), 12);
+  assert.equal(bedroomCount("两室可改三居"), null);
+  assert.equal(bedroomCount("主卧"), null);
+  assert.equal(rentalType("合租或整租"), null);
+  assert.equal(rentalType("公寓"), null);
+  assert.equal(rentalType("合租"), "合租");
 });

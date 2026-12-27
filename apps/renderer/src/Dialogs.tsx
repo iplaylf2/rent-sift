@@ -1,6 +1,6 @@
 import { Check, Copy, Trash2, X } from "@lucide/solid";
+import { platforms } from "@rent-sift/platforms";
 import type { Filters, Preferences } from "@rent-sift/rentals";
-import { platforms } from "@rent-sift/rentals/platforms";
 import { createMemo, createSignal, For, Loading, onSettled, Show, type Element } from "solid-js";
 
 import { call, date, errorText, money, platformName, type SavedListing } from "./client.ts";

@@ -1,5 +1,5 @@
+import { type Platform, matchesList, parseListing } from "@rent-sift/platforms";
 import type { Listing } from "@rent-sift/rentals";
-import { type Platform, parseListing, platformFor } from "@rent-sift/rentals/platforms";
 import type { Page } from "patchright";
 
 import type { PageReport } from "./commands.ts";
@@ -20,7 +20,7 @@ export async function inspect(
 ): Promise<{ report: PageReport; listings: Listing[] }> {
   const url = new URL(page.url());
   const platform = site.id;
-  if (platformFor(url) !== site) return { report: handoff(platform), listings: [] };
+  if (!matchesList(site, url)) return { report: handoff(platform), listings: [] };
 
   const snapshot = await page
     .evaluate(

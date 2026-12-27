@@ -93,6 +93,8 @@ test("filters keep focus and update the list and chart together", async () => {
     platform: "lianjia",
     city: "杭州",
     monthlyRent: 3200,
+    rentalType: "整租" as const,
+    bedrooms: null,
   };
   db.save([
     listing,
@@ -147,7 +149,16 @@ test("the window rejects unknown commands and invalid parameters before changing
   using db = new Catalog(":memory:");
   const url = "https://hz.5i5j.com/zufang/101.html";
   db.save([
-    { url, platform: "5i5j", city: "杭州", title: "整租", details: "西湖", monthlyRent: 3000 },
+    {
+      url,
+      platform: "5i5j",
+      city: "杭州",
+      title: "整租",
+      details: "西湖",
+      monthlyRent: 3000,
+      rentalType: "整租",
+      bedrooms: null,
+    },
   ]);
   const { page, closed } = await openDesktop(ui, db, true);
   try {

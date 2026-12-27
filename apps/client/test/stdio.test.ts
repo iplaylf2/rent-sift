@@ -7,7 +7,7 @@ import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 
 import { Catalog } from "@rent-sift/catalog";
-import { platforms } from "@rent-sift/rentals/platforms";
+import { platforms } from "@rent-sift/platforms";
 import { test } from "vitest";
 
 test(
@@ -71,6 +71,8 @@ test(
         title: "仅限本地查看",
         details: "某小区",
         monthlyRent: 3100,
+        rentalType: null,
+        bedrooms: null,
       },
     ]);
     using writer = new DatabaseSync(path);

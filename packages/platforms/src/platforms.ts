@@ -1,4 +1,5 @@
-import type { Listing } from "./listings.ts";
+import { type Listing, type Rental, listing } from "@rent-sift/rentals";
+import { bedroomCount, rentalType } from "@rent-sift/rentals/text";
 
 export interface Platform {
   id: string;
@@ -15,6 +16,7 @@ export interface Platform {
     price: string;
     details: string;
   };
+  readCard: (card: Card, city: string) => Rental | undefined;
 }
 
 // "sz" identifies Suzhou on 5i5j and Shenzhen on Lianjia. Keep unmapped hosts separate.
@@ -58,6 +60,7 @@ export const platforms: readonly [Platform, ...Platform[]] = [
     host: /^[a-z0-9-]+\.5i5j\.com$/,
     listPath: /^\/(?:smart\/zufang|zufang|zu)(?:\/|$)/,
     detailPath: /^\/zufang\/\d+\.html$/,
+    readCard: readTextCard,
     selectors: {
       card: ".listCon, li:has(> .detailsPriceFn)",
       link: ".listTit a[href], a[href]:has(> .news)",
@@ -75,6 +78,7 @@ export const platforms: readonly [Platform, ...Platform[]] = [
     host: /^[a-z0-9-]+\.lianjia\.com$/,
     listPath: /^\/zufang(?:\/|$)/,
     detailPath: /^\/zufang\/[\w-]+\.html$/,
+    readCard: readTextCard,
     selectors: {
       card: ".content__list--item--main",
       link: ".content__list--item--title a[href]",
@@ -84,14 +88,20 @@ export const platforms: readonly [Platform, ...Platform[]] = [
   },
 ];
 
-export function platformFor(url: URL) {
-  if (url.protocol !== "https:" || url.port || url.username || url.password) return undefined;
-  return platforms.find(
-    (site) =>
-      site.host.test(url.hostname) &&
-      site.listPath.test(url.pathname) &&
-      !site.detailPath.test(url.pathname),
+export function matchesList(site: Platform, url: URL) {
+  return (
+    url.protocol === "https:" &&
+    !url.port &&
+    !url.username &&
+    !url.password &&
+    site.host.test(url.hostname) &&
+    site.listPath.test(url.pathname) &&
+    !site.detailPath.test(url.pathname)
   );
+}
+
+export function platformFor(url: URL) {
+  return platforms.find((site) => matchesList(site, url));
 }
 
 interface Card {
@@ -102,6 +112,7 @@ interface Card {
 }
 
 export function parseListing(site: Platform, page: URL, card: Card): Listing | undefined {
+  if (!matchesList(site, page)) return undefined;
   const detail = URL.parse(card.href, page);
   if (
     !detail ||
@@ -113,17 +124,25 @@ export function parseListing(site: Platform, page: URL, card: Card): Listing | u
     return undefined;
   }
 
+  const rental = site.readCard(card, site.city(detail));
+  if (!rental) return undefined;
+  return listing.safeParse({ ...rental, platform: site.id, url: detail.origin + detail.pathname })
+    .data;
+}
+
+function readTextCard(card: Card, city: string): Rental | undefined {
   const title = card.title.replace(/\s+/g, " ").trim();
   if (!title) return undefined;
-
+  const details = card.details.replace(/\s+/g, " ").trim();
+  const text = `${title} ${details}`;
   const price = /^(\d+(?:,\d{3})*(?:\.\d+)?)\s*元\s*\/\s*月$/.exec(card.price.trim());
   const amount = Number(price?.[1]?.replaceAll(",", ""));
   return {
-    platform: site.id,
-    city: site.city(detail),
-    url: detail.origin + detail.pathname,
+    city,
     title,
     monthlyRent: Number.isFinite(amount) && amount > 0 ? amount : null,
-    details: card.details.replace(/\s+/g, " ").trim(),
+    details,
+    rentalType: rentalType(text),
+    bedrooms: bedroomCount(text),
   };
 }

@@ -1,5 +1,5 @@
 import type { Desktop } from "@rent-sift/client";
-import { platforms } from "@rent-sift/rentals/platforms";
+import { platforms } from "@rent-sift/platforms";
 
 export type Query = Desktop["search"]["params"];
 export type Report = Desktop["search"]["result"];

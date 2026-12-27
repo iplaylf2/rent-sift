@@ -21,6 +21,18 @@ export default {
       to: { path: "^apps/" },
     },
     {
+      name: "rental-domain-is-independent",
+      severity: "error",
+      from: { path: "^packages/rentals/src/" },
+      to: { path: "^packages/(?!rentals/)" },
+    },
+    {
+      name: "catalog-and-platforms-are-independent",
+      severity: "error",
+      from: { path: "^packages/(catalog|platforms)/src/" },
+      to: { path: "^packages/(catalog|platforms)/", pathNot: "^packages/$1/" },
+    },
+    {
       name: "local-imports-stay-in-workspace",
       severity: "error",
       // Production code stays in src. Tests and tooling may access their own workspace.
