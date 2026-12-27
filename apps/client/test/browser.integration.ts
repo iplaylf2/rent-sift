@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
+import { Catalog } from "@rent-sift/catalog";
 import { chromium, type Route } from "patchright";
 import { RentalBrowser } from "../src/browser.ts";
 
@@ -33,8 +34,13 @@ async function session(t: TestContext, respond: (route: Route) => Promise<void>)
     requests.push(route.request().url());
     return respond(route);
   });
-  const client = new RentalBrowser(async () => context);
-  return { client, requests, context };
+  const db = new Catalog(":memory:");
+  t.after(() => db[Symbol.dispose]());
+  const client = new RentalBrowser(
+    () => db,
+    async () => context,
+  );
+  return { client, requests, context, db };
 }
 
 const html = (body: string) => ({ contentType: "text/html; charset=utf-8", body });
@@ -100,13 +106,18 @@ test("a visible challenge at the original URL blocks reads and new navigation", 
 });
 
 test("429 honors Retry-After across tabs and does not block unrelated sites", async (t) => {
-  const { client, context, requests } = await session(t, (route) =>
+  const { client, context, requests, db } = await session(t, (route) =>
     route.request().url() === lianjia
       ? route.fulfill({ status: 429, headers: { "Retry-After": "180" }, ...html(card) })
       : route.fulfill(html(otherCards)),
   );
   const limited = await client.open(lianjia);
   assert.equal(limited.state, "rate_limited");
+  const otherSession = new RentalBrowser(
+    () => db,
+    async () => assert.fail("Unexpected browser launch"),
+  );
+  assert.equal((await otherSession.open(lianjia)).state, "rate_limited");
   assert.ok((limited.retryAfterSeconds ?? 0) > 170);
   assert.deepEqual((await client.collect({})).listings, []);
   await context.pages()[0]?.close();

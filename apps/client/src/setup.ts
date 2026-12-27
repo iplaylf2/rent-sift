@@ -22,9 +22,11 @@ if (!process.argv.includes("--config-only") && !existsSync(chromium.executablePa
   });
 }
 
+const extension =
+  process.platform === "win32" ? "cmd" : process.platform === "darwin" ? "command" : "sh";
 const path = join(directory, "rent-sift.mcp.json");
 const json = JSON.stringify(configuration, null, 2);
 writeFileSync(path, `${json}\n`);
 console.log(
-  `已生成 ${path}\n请将以下配置合并到你使用的 MCP 客户端。移动目录后重新运行设置。\n\n${json}`,
+  `运行 Rent-Sift.${extension} 打开本地房源库。\n\n可选的 MCP 配置已生成于 ${path}。需要接入外部 Agent 时合并以下配置，移动目录后重新运行设置。\n\n${json}`,
 );

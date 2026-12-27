@@ -7,6 +7,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempDisposableSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   writeFileSync,
@@ -14,6 +15,8 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { buildUI } from "./ui.ts";
 
 const pnpm = process.env.npm_execpath;
 assert.ok(pnpm, "请从仓库根目录运行 pnpm bundle");
@@ -56,12 +59,20 @@ cpSync(join(deployed, "node_modules"), modules, {
 });
 cpSync(join(compiled, "apps/client/src"), stage, { recursive: true });
 writeFileSync(join(stage, "package.json"), JSON.stringify({ type: "module", private: true }));
-const rentals = join(modules, "@rent-sift/rentals");
-cpSync(join(compiled, "packages/rentals/src"), rentals, { recursive: true });
-writeFileSync(
-  join(rentals, "package.json"),
-  JSON.stringify({ type: "module", exports: "./listings.js" }),
-);
+for (const folder of readdirSync(join(compiled, "packages"))) {
+  const {
+    name,
+    type,
+    exports: entry,
+  } = JSON.parse(readFileSync(join("packages", folder, "package.json"), "utf8"));
+  const target = join(modules, name);
+  cpSync(join(compiled, "packages", folder, "src"), target, { recursive: true });
+  writeFileSync(
+    join(target, "package.json"),
+    JSON.stringify({ type, exports: entry.replace("./src/", "./").replace(/\.ts$/, ".js") }),
+  );
+}
+await buildUI(join(stage, "ui"));
 
 const node = windows ? "node.exe" : "node";
 copyFileSync(process.execPath, join(stage, node));
@@ -71,18 +82,24 @@ assert.ok(license, "Node license not found");
 copyFileSync(license, join(stage, "NODE-LICENSE.txt"));
 copyFileSync(join(modules, "@opentelemetry/api/LICENSE"), join(stage, "Apache-2.0.txt"));
 copyFileSync("apps/client/USAGE.md", join(stage, "README.md"));
-if (windows) {
-  writeFileSync(
-    join(stage, "setup.cmd"),
-    '@echo off\r\nchcp 65001 >nul\r\n"%~dp0node.exe" "%~dp0setup.js"\r\npause\r\n',
-  );
-} else {
-  const launcher = process.platform === "darwin" ? "setup.command" : "setup.sh";
-  writeFileSync(
-    join(stage, launcher),
-    '#!/bin/sh\ncd "$(dirname "$0")" || exit 1\nexec ./node setup.js\n',
-    { mode: 0o755 },
-  );
+for (const [file, entry] of [
+  ["setup", "setup.js"],
+  ["Rent-Sift", "desktop.js"],
+] as const) {
+  if (windows) {
+    const pause = file === "setup" ? "pause" : "if errorlevel 1 pause";
+    writeFileSync(
+      join(stage, `${file}.cmd`),
+      `@echo off\r\nchcp 65001 >nul\r\n"%~dp0node.exe" "%~dp0${entry}"\r\n${pause}\r\n`,
+    );
+  } else {
+    const suffix = process.platform === "darwin" ? "command" : "sh";
+    writeFileSync(
+      join(stage, `${file}.${suffix}`),
+      `#!/bin/sh\ncd "$(dirname "$0")" || exit 1\nexec ./node ${entry}\n`,
+      { mode: 0o755 },
+    );
+  }
 }
 
 const archive = `${name}.${windows ? "zip" : "tar.gz"}`;
@@ -113,6 +130,22 @@ const response = execFileSync(command, args, {
   encoding: "utf8",
 });
 assert.equal(JSON.parse(response).result.serverInfo.name, "rent-sift");
+for (const file of ["index.html", "app.js", "app.css"])
+  assert.ok(existsSync(join(unpacked, "ui", file)));
+execFileSync(
+  command,
+  [
+    "--input-type=module",
+    "-e",
+    `
+  import { Catalog } from "@rent-sift/catalog";
+  import "./desktop.js";
+  using db = new Catalog(":memory:");
+  if (db.search().metrics.total !== 0) throw Error("Unexpected packaged data");
+`,
+  ],
+  { cwd: unpacked },
+);
 const hash = createHash("sha256").update(readFileSync(path)).digest("hex");
 writeFileSync(`${path}.sha256`, `${hash}  ${archive}\n`);
 console.log(`已验证安装包 ${path}`);

@@ -15,6 +15,7 @@
     "test": "moon run :test",
     "test:browser": "moon run :test-browser",
     "browser:install": "pnpm --filter @rent-sift/client exec patchright install chromium",
+    "desktop": "node apps/client/scripts/ui.ts && node --env-file-if-exists=.env.local apps/client/src/desktop.ts",
     "bundle": "node apps/client/scripts/bundle.ts",
     "mcp": "node --env-file-if-exists=.env.local apps/client/src/main.ts"
   },

@@ -1,0 +1,9 @@
+{
+  "name": "@rent-sift/catalog",
+  "private": true,
+  "type": "module",
+  "exports": "./src/catalog.ts",
+  "dependencies": {
+    "@rent-sift/rentals": "workspace:*"
+  }
+}

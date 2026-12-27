@@ -1,3 +1,4 @@
+import type { Catalog } from "@rent-sift/catalog";
 import { type Filters, type Listing, type Platform, platformFor, sift } from "@rent-sift/rentals";
 import { type BrowserContext, chromium, type Page } from "patchright";
 import { handoff, inspect, type PageReport } from "./page.ts";
@@ -9,7 +10,7 @@ function retryAt(value: string | undefined) {
   const now = Date.now();
   const deadline =
     value && /^\d+$/.test(value) ? now + Number(value) * 1000 : Date.parse(value ?? "");
-  return Math.max(now + minimumBackoff, Number.isFinite(deadline) ? deadline : 0);
+  return Math.max(now + minimumBackoff, Number.isSafeInteger(deadline) ? deadline : 0);
 }
 
 async function launch() {
@@ -30,9 +31,10 @@ export class RentalBrowser {
   #requested = new WeakMap<Page, { site: Platform; url: string }>();
   #denied = new WeakSet<Page>();
   #backoff = new Map<string, number>();
-  #nextNavigation = new Map<string, number>();
+  #catalog: () => Catalog;
 
-  constructor(start = launch) {
+  constructor(catalog: () => Catalog, start = launch) {
+    this.#catalog = catalog;
     this.#launch = start;
   }
 
@@ -59,7 +61,13 @@ export class RentalBrowser {
         const site = platformFor(url) ?? this.#site(page);
         if (site && (navigation || site.host.test(url.hostname))) {
           const until = retryAt(response.headers()["retry-after"]);
-          this.#backoff.set(site.id, Math.max(this.#backoff.get(site.id) ?? 0, until));
+          try {
+            this.#catalog().pause(site.id, until);
+          } catch (error) {
+            // Keep this session paused even if a shared write failed.
+            this.#backoff.set(site.id, Math.max(this.#backoff.get(site.id) ?? 0, until));
+            console.error("共享平台冷却时间写入失败", error);
+          }
         }
       }
       if (!navigation) return;
@@ -70,7 +78,9 @@ export class RentalBrowser {
   }
 
   #limit(platform: string): PageReport | undefined {
-    const remaining = (this.#backoff.get(platform) ?? 0) - Date.now();
+    const remaining =
+      Math.max(this.#backoff.get(platform) ?? 0, this.#catalog().blockedUntil(platform)) -
+      Date.now();
     if (remaining > 0) {
       return {
         platform,
@@ -107,7 +117,7 @@ export class RentalBrowser {
   async open(input: string): Promise<PageReport> {
     const url = new URL(input);
     const site = platformFor(url);
-    if (!site) throw new Error("不支持该地址，请从 list_platforms 中选择租房列表页。");
+    if (!site) throw new Error("不支持该地址，请使用已支持平台的 HTTPS 租房列表网址。");
     const platform = site.id;
     const limit = this.#limit(platform);
     if (limit) return limit;
@@ -134,14 +144,16 @@ export class RentalBrowser {
           return report;
         }
       }
-      const remaining = (this.#nextNavigation.get(platform) ?? 0) - Date.now();
+      const remaining = this.#catalog().reserveNavigation(platform, Date.now(), navigationInterval);
       if (remaining > 0) {
-        return {
-          platform,
-          state: "busy",
-          retryAfterSeconds: Math.ceil(remaining / 1000),
-          message: "打开过于频繁，请先使用现有页面。本次没有发起请求。",
-        };
+        return (
+          this.#limit(platform) ?? {
+            platform,
+            state: "busy",
+            retryAfterSeconds: Math.ceil(remaining / 1000),
+            message: "打开过于频繁，请先使用现有页面。本次没有发起请求。",
+          }
+        );
       }
 
       const page = await context.newPage();
@@ -151,7 +163,6 @@ export class RentalBrowser {
         return paused;
       }
       this.#requested.set(page, { site, url: url.href });
-      this.#nextNavigation.set(platform, Date.now() + navigationInterval);
       try {
         await page.goto(url.href, { waitUntil: "domcontentloaded" });
       } catch {
@@ -169,7 +180,7 @@ export class RentalBrowser {
     }
   }
 
-  async collect(filters: Filters) {
+  async collect(filters: Filters, save = false) {
     const context = await this.#context;
     const pages = [];
     const listings: Listing[] = [];
@@ -180,8 +191,13 @@ export class RentalBrowser {
       pages.push({ ...result.report, count: result.listings.length });
       listings.push(...result.listings);
     }
-    if (!pages.length) throw new Error("请先使用 open_rentals 打开租房列表。");
-    return { pages, listings: sift(listings, filters) };
+    if (!pages.length) throw new Error("请先打开租房列表。");
+    const matches = sift(listings, filters);
+    return {
+      pages,
+      listings: matches,
+      saved: save && matches.length ? this.#catalog().save(matches) : 0,
+    };
   }
 
   async close() {

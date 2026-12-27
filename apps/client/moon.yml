@@ -1,8 +1,9 @@
 language: typescript
 dependsOn:
+  - catalog
   - rentals
 tasks:
   test-browser:
-    command: node --env-file-if-exists=../../.env.local --test test/browser.integration.ts
+    command: node --env-file-if-exists=../../.env.local --test "test/*.integration.ts"
     options:
       cache: false

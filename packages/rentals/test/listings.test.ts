@@ -7,6 +7,17 @@ test("platform examples resolve to distinct registered platforms", () => {
   for (const site of platforms) assert.equal(platformFor(new URL(site.example)), site);
 });
 
+test("city codes are platform-specific and unknown hosts stay distinct", () => {
+  function city(host: string) {
+    const page = new URL(`https://${host}/zufang/`);
+    return platformFor(page)?.city(page);
+  }
+  assert.equal(city("sz.5i5j.com"), "苏州");
+  assert.equal(city("su.lianjia.com"), "苏州");
+  assert.equal(city("sz.lianjia.com"), "深圳");
+  assert.notEqual(city("unknown.5i5j.com"), city("unknown.lianjia.com"));
+});
+
 test("only rental lists on a supported city host can be opened", () => {
   assert.equal(platformFor(new URL("https://sh.5i5j.com/zufang/subway/"))?.id, "5i5j");
   assert.equal(platformFor(new URL("https://sh.lianjia.com/zufang/pg3/"))?.id, "lianjia");
@@ -37,6 +48,7 @@ test("validate detail links and keep non-monthly prices unknown", () => {
   const listing = parseListing(site, page, card);
   assert.deepEqual(listing, {
     platform: "lianjia",
+    city: "北京",
     title: "整租 两居",
     url: "https://bj.lianjia.com/zufang/BJ100.html",
     monthlyRent: 4300,
@@ -53,6 +65,7 @@ test("validate detail links and keep non-monthly prices unknown", () => {
 test("deduplicate by listing URL and apply the monthly budget and keyword together", () => {
   const listing = {
     platform: "lianjia",
+    city: "北京",
     url: "https://bj.lianjia.com/zufang/BJ100.html",
     title: "整租",
     monthlyRent: 4300,

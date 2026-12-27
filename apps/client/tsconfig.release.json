@@ -7,5 +7,5 @@
     "rewriteRelativeImportExtensions": true,
     "removeComments": true
   },
-  "include": ["src", "../../packages/rentals/src"]
+  "include": ["src", "../../packages/*/src"]
 }

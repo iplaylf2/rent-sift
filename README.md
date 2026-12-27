@@ -1,42 +1,22 @@
 # Rent Sift
 
-Rent Sift 是供**外部 Agent** 调用的本地租房工具。它通过 MCP stdio 提供浏览器和房源筛选能力。你选择使用哪个 Agent 和模型，项目不运行模型或自主规划任务。
+Rent Sift 是本地租房筛选客户端。用可见的 Patchright 浏览器打开我爱我家、链家的租房列表，手动确认后保存到本机。桌面端可以离线筛选、收藏、比较平台报价并跟踪租金变化。需要 AI 协助时，由你选择的外部 Agent 通过 MCP 调用工具。
 
-## 直接使用
+## 开始使用
 
-下载与你的操作系统和 CPU 架构匹配的发布包，完整解压后运行设置脚本。包内自带 Node.js 和生产依赖。首次使用会下载 Patchright 配套的 Chromium，并生成 `rent-sift.mcp.json`。将其中的服务配置合并到你使用的 MCP 客户端即可。详见[随包说明](apps/client/USAGE.md)。
+使用与你的系统和 CPU 架构匹配的分发包，完整解压，运行 `setup` 后打开 `Rent-Sift`。首次设置时联网下载 Chromium。空库可点「浏览示例」试用，不会写入真实房源。分系统启动步骤、数据位置、备份和隐私说明见[随包指南](apps/client/USAGE.md)。
 
-## 人工接管
-
-每个 MCP 连接使用一个独立的可见浏览器会话。你可以随时在原窗口切换区域、设置条件、登录或完成验证。窗口关闭或连接断开后临时登录状态会释放。采集结果会返回给连接的客户端，请按需选择模型和客户端。
-
-| 工具              | 行为                                                                                                                         |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `list_platforms`  | 返回平台标识和示例地址，按目标城市选择列表网址。                                                                             |
-| `open_rentals`    | 按 `url` 打开我爱我家、链家等已注册平台的 HTTPS 租房列表。复用已打开的页面。                                                 |
-| `collect_rentals` | 只读取本次会话中已加载的列表，按详情链接去重。可传 `{"maxRent":4500,"keyword":"整租"}`。指定预算时排除未明确标注月租的房源。 |
-| `close_browser`   | 结束浏览时关闭会话，验证期间请保留窗口。                                                                                     |
-
-客户端不自动翻页、刷新、重试或提交验证。并发打开请求和同一平台五秒内的新导航会收到 `busy`。这些是客户端的保守默认值，不能保证网站不触发风控。
-
-- `needs_human` 表示页面跳转、登录或验证提示、访问被拒等情况。请外部 Agent 暂停该平台，等你在原标签页完成操作并确认后，再调用 `collect_rentals`。仍能识别到验证提示的页面不会返回房源。
-- `rate_limited` 表示收到 HTTP 429。当前连接对该平台至少冷却 60 秒，若服务器的 `Retry-After` 更长则按该值等待。到期后由人确认页面，不自动重试。
-- `unrecognized` 或 `unavailable` 表示没有识别到房源或无法读取页面。请人工检查，不应把它当作没有符合条件的房源。
-
-## 开发
-
-在仓库根目录使用 pnpm 12。运行时和包管理器版本由 [package.json](package.json) 指定。
+从源码运行需要 pnpm 12 和图形桌面。根目录 [package.json](package.json) 指定运行时和包管理器版本。
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm browser:install
-pnpm check
-pnpm test:browser
+pnpm desktop
 ```
 
-`pnpm check` 执行格式、静态检查、类型检查和单元测试。浏览器测试在无头 Chromium 中使用合成页面。支持自动安装系统依赖的 Linux 环境可用 `pnpm browser:install --with-deps`。
+## 外部 Agent
 
-开发时可用以下 MCP 配置，替换仓库绝对路径即可。
+分发包会生成 `rent-sift.mcp.json`。开发时可以改用下面的配置，把路径换成仓库绝对路径。
 
 ```json
 {
@@ -49,13 +29,34 @@ pnpm test:browser
 }
 ```
 
-- [packages/rentals](packages/rentals/src/listings.ts) 管理平台规则、房源格式和筛选逻辑。新增平台时注册条目并补充页面测试。
-- [apps/client](apps/client/src/main.ts) 提供 MCP 服务，管理 Patchright 会话和人工接管状态。
-- [moon](.moon/workspace.yml) 按项目依赖图运行任务，TypeScript 任务按语言继承。可运行 `pnpm exec moon projects` 或 `pnpm exec moon run client:test`。
-- 初版的分支流程和变更原则见 [AGENTS.md](AGENTS.md)。
+| 工具              | 行为                                                                                                                                                    |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_platforms`  | 返回已注册平台标识和示例地址。按目标城市选择列表网址。                                                                                                  |
+| `open_rentals`    | 接收 `url`，打开或复用对应平台的 HTTPS 租房列表。                                                                                                       |
+| `collect_rentals` | 读取当前会话已加载的列表，返回匹配的房源明细。默认只保存这些匹配项。可传 `{"maxRent":4500,"keyword":"整租","save":false}` 临时查看。                    |
+| `analyze_rentals` | 只读本地汇总。支持 `city`、`platform`、`keyword`、`minRent`、`maxRent`、`starred`、`reduced`，例如 `{"city":"杭州","platform":"5i5j","reduced":true}`。 |
+| `close_browser`   | 关闭此次 MCP 会话的采集窗口，释放临时登录状态。                                                                                                         |
+
+### 人工接管
+
+桌面和各 MCP 连接分别持有可见浏览器，共用同一用户的本机房源库与平台冷却时间。程序只在显式请求时打开列表。请勿让 Agent 自动翻页、刷新、重复尝试或代填验证。
+
+- `needs_human` 表示出现登录、验证、访问被拒或跳转等情况。暂停该平台，保留原窗口。由用户操作并回到列表，确认后再调用 `collect_rentals`。
+- `rate_limited` 表示收到 HTTP 429。该平台至少冷却 60 秒，若服务器的 `Retry-After` 更长则继续等待。到期后由人检查页面。
+- `busy` 表示当前有并发打开请求，或同一平台上次导航未满 5 秒。可以继续使用现有页面。上述措施不能保证平台永远不触发风控。
+- `unrecognized` 或 `unavailable` 表示页面尚未识别或读取失败，请人工检查。此时无法判断页面实际有多少房源。
+
+## 开发与验证
+
+- [平台适配](packages/rentals/src/listings.ts) 管理域名、城市、列表和详情规则，解析月租并筛选。新增平台时注册条目并补充合成页面测试。
+- [本地房源库](packages/catalog/src/catalog.ts) 负责事务、租金历史、查询和平台冷却。数据库和桌面技术的取舍见[本地分析设计](docs/local-analysis.md)。
+- [桌面入口](apps/client/src/desktop.ts) 与 [MCP 服务](apps/client/src/main.ts) 复用同一套采集流程。模型调用、任务规划由外部客户端负责。
+- [moon](.moon/workspace.yml) 按项目依赖图调度任务。运行 `pnpm exec moon projects` 查看项目，或用 `pnpm exec moon run catalog:test` 单独测试房源库。分支与迭代约定见 [AGENTS.md](AGENTS.md)。
+
+`pnpm check` 执行格式、静态检查、类型检查和单元测试。`pnpm test:browser` 在无头 Chromium 中测试合成页面与桌面交互。支持自动安装系统依赖的 Linux 环境可运行 `pnpm browser:install --with-deps`。
 
 ## 打包与分发
 
-运行 `pnpm bundle`，在 `dist/` 得到当前系统架构的压缩包和 SHA-256 校验文件。打包使用锁文件中的生产依赖，在独立临时目录解压并验证配置生成和 MCP 握手。
+运行 `pnpm bundle`，在 `dist/` 得到当前系统架构的压缩包和 SHA-256 校验文件。打包脚本编译 TypeScript，内置桌面资源、Node.js 和生产依赖，然后在独立临时目录解压，验证配置生成、MCP 握手、桌面模块和数据库查询。
 
-[Bundle 工作流](.github/workflows/bundle.yml) 支持手动运行和推送 `v*` 标签触发，分别构建 Windows、macOS 和 Linux 产物。下载对应构建产物后，将内部的压缩包及校验文件分发给用户即可。工作流不会自动对外发布。
+[Bundle 工作流](.github/workflows/bundle.yml) 可手动运行，也可通过推送 `v*` 标签触发。Windows、macOS 和 Linux 各自在对应的系统上构建。产物为未签名的便携包，工作流不会自动对外发布。
