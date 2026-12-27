@@ -44,11 +44,11 @@ import {
 import { Capture, Details } from "./Dialogs.tsx";
 import { Change, CityArt, Overview } from "./Overview.tsx";
 
-const tabs = [
-  ["全部房源", LayoutGrid],
-  ["我的收藏", Heart],
-  ["降价房源", TrendingDown],
-] as const;
+const tabs = {
+  all: { name: "全部房源", icon: LayoutGrid },
+  starred: { name: "我的收藏", icon: Heart },
+  reduced: { name: "降价房源", icon: TrendingDown },
+} as const;
 
 function Select(props: {
   icon: Element;
@@ -111,7 +111,7 @@ function App() {
       setError(errorText(e));
     }
   }
-  const mode = () => (query().starred ? "我的收藏" : query().reduced ? "降价房源" : "全部房源");
+  const mode = () => (query().starred ? "starred" : query().reduced ? "reduced" : "all");
   const add = () => setCapture(true);
   return (
     <>
@@ -124,14 +124,12 @@ function App() {
             Rent Sift
           </div>
           <nav>
-            <For each={tabs}>
-              {([name, Icon]) => (
+            <For each={Object.entries(tabs)}>
+              {([key, { name, icon: Icon }]) => (
                 <button
                   type="button"
-                  class={mode() === name ? "active" : ""}
-                  onClick={() =>
-                    filter({ starred: name === "我的收藏", reduced: name === "降价房源" })
-                  }
+                  class={mode() === key ? "active" : ""}
+                  onClick={() => filter({ starred: key === "starred", reduced: key === "reduced" })}
                 >
                   <Icon />
                   {name}
@@ -150,10 +148,12 @@ function App() {
                   <Database />
                   本地存储
                 </span>
-                <button type="button" class="primary" onClick={add}>
-                  <Plus />
-                  采集房源
-                </button>
+                {report().cities.length > 0 && (
+                  <button type="button" class="primary" onClick={add}>
+                    <Plus />
+                    采集房源
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -177,11 +177,7 @@ function App() {
                 本地房源库
               </span>
               <h1>从第一套房源开始</h1>
-              <p>
-                在浏览器里筛选房源，保存后比较不同平台的月租，
-                <br />
-                跟踪收藏房源的价格变化。数据保存在这台设备上。
-              </p>
+              <p>在浏览器里筛选房源，保存到本机后比较月租、跟踪降价。</p>
               <div class="entry">
                 <button type="button" class="primary" onClick={add}>
                   <CirclePlus />
@@ -200,7 +196,7 @@ function App() {
           <>
             <section class="heading">
               <div>
-                <h1>{mode()}</h1>
+                <h1>{tabs[mode()].name}</h1>
                 <span>
                   {report().metrics.cityCount > 1 && `汇总 ${report().metrics.cityCount} 个城市 · `}
                   <Show when={report().metrics.latest} fallback="本地房源库">

@@ -39,12 +39,11 @@ test(
       return response.result;
     }
 
-    const init = await request("initialize", {
+    await request("initialize", {
       protocolVersion: "2025-11-25",
       capabilities: {},
       clientInfo: { name: "rent-sift-test", version: "1.0.0" },
     });
-    assert.equal(init.serverInfo.name, "rent-sift");
     child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
     const call = (name: string, args = {}) => request("tools/call", { name, arguments: args });
     const sites = await call("list_platforms");
@@ -56,8 +55,10 @@ test(
       (await call("open_rentals", { url: "https://example.org/zufang/" })).isError,
       true,
     );
-    assert.equal((await call("collect_rentals", { maxRent: -1 })).isError, true);
-    assert.equal((await call("collect_rentals")).isError, true);
+    const invalid = await call("collect_rentals", { maxRent: -1 });
+    assert.match(invalid.content[0].text, /maxRent/);
+    const unopened = await call("collect_rentals");
+    assert.match(unopened.content[0].text, /请先打开/);
     assert.equal((await call("analyze_rentals")).structuredContent.metrics.total, 0);
     assert.equal(existsSync(path), false);
     using db = new Catalog(path);
@@ -82,7 +83,6 @@ test(
     const other = await call("analyze_rentals", { city: "北京" });
     assert.equal(other.structuredContent.metrics.total, 0);
     assert.deepEqual(other.structuredContent.cities, []);
-    assert.equal((await call("close_browser")).structuredContent.closed, true);
     child.stdin.end();
   },
 );

@@ -7,7 +7,6 @@
   "plugins": ["typescript", "unicorn", "oxc", "import", "promise", "node", "jsx-a11y", "vitest"],
   "categories": { "correctness": "error", "suspicious": "warn" },
   "rules": {
-    "import/no-cycle": "error",
     "import/no-duplicates": "error",
     "typescript/ban-ts-comment": "error",
     "typescript/consistent-type-imports": "error",

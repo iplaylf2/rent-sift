@@ -2,15 +2,7 @@ import { Check, Copy, Trash2, X } from "@lucide/solid";
 import { platforms } from "@rent-sift/rentals";
 import { createMemo, createSignal, For, Loading, onSettled, type Element } from "solid-js";
 
-import {
-  call,
-  date,
-  errorText,
-  money,
-  platformName,
-  type PageReport,
-  type SavedListing,
-} from "./client.ts";
+import { call, date, errorText, money, platformName, type SavedListing } from "./client.ts";
 import { Change } from "./Overview.tsx";
 
 function Dialog(props: { title: string; onClose: () => void; children: Element }) {
@@ -35,14 +27,6 @@ function Dialog(props: { title: string; onClose: () => void; children: Element }
   );
 }
 
-function guidance(report: PageReport) {
-  if (report.state === "needs_human")
-    return "请在原窗口检查访问状态，完成登录或验证。回到列表后，点击「保存当前房源」。";
-  if (report.state === "rate_limited")
-    return `平台已限制访问，请至少等待 ${report.retryAfterSeconds} 秒，然后检查原窗口。`;
-  return report.message;
-}
-
 export function Capture(props: { onClose: () => void; refresh: () => void }) {
   const [url, setUrl] = createSignal("");
   const [busy, setBusy] = createSignal(false);
@@ -52,14 +36,14 @@ export function Capture(props: { onClose: () => void; refresh: () => void }) {
     try {
       if (action === "open") {
         const result = await call(action, { url: url().trim() });
-        setMessages([guidance(result)]);
+        setMessages([result.message]);
       } else if (action === "collect") {
         const { pages, saved } = await call(action, {});
         setMessages([
           `本次保存或更新 ${saved} 套房源`,
           ...pages
             .filter((p) => p.state !== "ready")
-            .map((p) => `${platformName(p.platform)} · ${guidance(p)}`),
+            .map((p) => `${platformName(p.platform)} · ${p.message}`),
         ]);
         props.refresh();
       } else {
@@ -80,7 +64,7 @@ export function Capture(props: { onClose: () => void; refresh: () => void }) {
           {(p) => (
             <button type="button" onClick={() => setUrl(p.example)}>
               <i class={`dot ${p.id}`} />
-              {platformName(p.id)} · {p.city(new URL(p.example))}
+              {p.name} · {p.city(new URL(p.example))}
             </button>
           )}
         </For>
@@ -104,9 +88,7 @@ export function Capture(props: { onClose: () => void; refresh: () => void }) {
           打开列表
         </button>
       </form>
-      <p>
-        在采集窗口中完成验证、调整筛选条件，回到这里保存已打开的列表。登录和验证码只在原网站填写。
-      </p>
+      <p>在原网站筛选和验证，再回到这里保存所有已打开的列表。</p>
       {messages().length > 0 && (
         <output class="notice">
           <For each={messages()}>{(message) => <span>{message}</span>}</For>
@@ -152,9 +134,10 @@ export function Details(props: {
   async function copy() {
     try {
       await navigator.clipboard.writeText(props.item.url);
+      setError("");
       setCopied(true);
     } catch {
-      setError(props.item.url);
+      setError(`无法自动复制，请手动复制 ${props.item.url}`);
     }
   }
 

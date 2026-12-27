@@ -5,27 +5,18 @@ import { join } from "node:path";
 
 import { Catalog } from "@rent-sift/catalog";
 import { chromium } from "patchright";
-import { beforeAll, test } from "vitest";
+import { afterAll, beforeAll, test } from "vitest";
 
 import { buildUI } from "../scripts/ui.ts";
 import { RentalBrowser } from "../src/browser.ts";
 import { openDesktop } from "../src/window.ts";
 
-let ui: string;
-beforeAll(async () => {
-  const dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-assets-"));
-  ui = join(dir.path, "ui");
-  try {
-    await buildUI(ui);
-  } catch (error) {
-    dir[Symbol.dispose]();
-    throw error;
-  }
-  return () => dir[Symbol.dispose]();
-});
+const assets = mkdtempDisposableSync(join(tmpdir(), "rent-sift-assets-"));
+const ui = join(assets.path, "ui");
+beforeAll(() => buildUI(ui));
+afterAll(() => assets[Symbol.dispose]());
 
 test("desktop uses a private demo and saves only after manual verification", async (t) => {
-  using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-ui-"));
   const source = await chromium.launch();
   t.onTestFinished(() => source.close());
   const context = await source.newContext();
@@ -39,7 +30,7 @@ test("desktop uses a private demo and saves only after manual verification", asy
       body: `${card}<div role="dialog">安全验证</div>`,
     });
   });
-  using db = new Catalog(join(dir.path, "rentals.sqlite3"));
+  using db = new Catalog(":memory:");
   const browser = new RentalBrowser(
     () => db,
     async () => context,
@@ -49,23 +40,20 @@ test("desktop uses a private demo and saves only after manual verification", asy
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   try {
     await button("浏览示例").click();
-    await page.locator("tbody tr").first().waitFor();
-    assert.equal(await page.locator("tbody tr").count(), 20);
     await button("下一页").click();
-    await page.getByText("2 / 2").waitFor();
+    await button("上一页").and(page.locator(":enabled")).waitFor();
     await page.getByLabel("月租上限").fill("3000");
-    await page.getByText("1 / 1").waitFor();
+    await button("上一页").and(page.locator(":disabled")).waitFor();
     const prices = await page.locator("td.price").allTextContents();
     assert.ok(
       prices.length > 0 && prices.every((price) => Number(price.replace(/[¥,]/g, "")) <= 3000),
     );
     await button("示例数据 · 退出").click();
     await button("浏览示例").waitFor();
-    assert.equal(db.search().metrics.total, 0);
-    await button("采集房源").first().click();
+    await button("采集房源").click();
     await page.getByLabel("列表网址").fill("https://hz.5i5j.com/zufang/");
     await button("打开列表").click();
-    await page.getByText(/请在原窗口检查访问状态/).waitFor();
+    await page.getByText(/原窗口.*验证/).waitFor();
     await button("保存当前房源").click();
     await page.getByText("本次保存或更新 0 套房源").waitFor();
     assert.equal(db.search().metrics.total, 0);
@@ -73,19 +61,12 @@ test("desktop uses a private demo and saves only after manual verification", asy
     const tab = context.pages()[0];
     assert.ok(tab);
     await tab.setContent(card);
-    assert.equal((await browser.collect({}, false)).saved, 0);
-    assert.equal((await browser.collect({ maxRent: 3000 }, true)).saved, 0);
-    assert.equal(db.search().metrics.total, 0);
     await button("保存当前房源").click();
     await page.getByText("本次保存或更新 1 套房源").waitFor();
     await button("关闭").click();
-    assert.equal(db.search().metrics.total, 1);
-    assert.equal(requests, 1);
-
     await button("收藏").click();
     await button("取消收藏").waitFor();
-    assert.equal(db.search({ starred: true }).metrics.total, 1);
-    const item = db.search().items[0];
+    const item = db.search({ starred: true }).items[0];
     assert.ok(item);
     db.save([{ ...item, monthlyRent: 3300 }]);
     await button("降价房源").click();

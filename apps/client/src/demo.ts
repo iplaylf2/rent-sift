@@ -1,7 +1,6 @@
 import { Catalog } from "@rent-sift/catalog";
 import { platforms } from "@rent-sift/rentals";
 
-// Synthetic examples use a separate in-memory database and non-routable links.
 export function createDemo() {
   const demo = new Catalog(":memory:");
   const areas = [
@@ -37,7 +36,7 @@ export function createDemo() {
     const layout = shared ? "主卧" : rent >= 5000 ? "3室2厅" : rent >= 3800 ? "2室1厅" : "1室1厅";
     const item = {
       city: "杭州",
-      platform: platforms[(i + Math.floor(i / 4) + 1) % platforms.length]?.id ?? "demo",
+      platform: platforms[(i + Math.floor(i / 4) + 1) % platforms.length]!.id,
       url: `https://hz.example.invalid/${i}`,
       title: `${shared ? "合租" : "整租"} · ${names[i % names.length]} ${layout}`,
       details: `${areas[i % areas.length]} · ${shared ? 16 + (i % 6) : Math.round(rent / 65)}㎡ · ${i % 2 ? "南北" : "朝南"} · ${i % 3 ? "中楼层" : "高楼层"}`,

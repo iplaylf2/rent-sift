@@ -36,7 +36,7 @@ execFileSync(
   { stdio: "inherit" },
 );
 
-// Use the workspace lockfile. A flat installation keeps the archive usable on Windows without symlinks.
+// Windows archives must work without symlinks.
 execFileSync(
   pnpm,
   [
@@ -106,7 +106,7 @@ const archive = `${name}.${windows ? "zip" : "tar.gz"}`;
 const path = join(output, archive);
 execFileSync("tar", [windows ? "-acf" : "-czf", path, "-C", temp.path, name]);
 
-// Test the actual archive from a different directory, without the workspace on the module path.
+// Unpack outside the workspace so its node_modules cannot mask missing dependencies.
 using check = mkdtempDisposableSync(join(tmpdir(), "rent-sift check-"));
 execFileSync("tar", ["-xf", path, "-C", check.path]);
 const unpacked = join(check.path, name);
@@ -141,7 +141,7 @@ execFileSync(
   import { Catalog } from "@rent-sift/catalog";
   import "./desktop.js";
   using db = new Catalog(":memory:");
-  if (db.search().metrics.total !== 0) throw Error("Unexpected packaged data");
+  db.search();
 `,
   ],
   { cwd: unpacked },

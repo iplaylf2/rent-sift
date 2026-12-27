@@ -17,7 +17,7 @@ export interface Platform {
 // "sz" identifies Suzhou on 5i5j and Shenzhen on Lianjia. Keep unmapped hosts separate.
 function cities(names: Record<string, string>) {
   const codes = new Map(Object.entries(names));
-  return (url: URL) => codes.get(url.hostname.split(".", 1)[0] ?? "") ?? url.hostname;
+  return (url: URL) => codes.get(url.hostname.replace(/\..*$/, "")) ?? url.hostname;
 }
 
 const shared = {
@@ -36,7 +36,7 @@ const shared = {
   hf: "合肥",
 };
 
-export const platforms: readonly Platform[] = [
+export const platforms: readonly [Platform, ...Platform[]] = [
   {
     id: "5i5j",
     name: "我爱我家",
@@ -110,7 +110,6 @@ export function parseListing(site: Platform, page: URL, card: Card): Listing | u
   const title = card.title.replace(/\s+/g, " ").trim();
   if (!title) return undefined;
 
-  // A range, daily rate or missing price must not turn into a cheap monthly rental.
   const price = /^(\d+(?:,\d{3})*(?:\.\d+)?)\s*元\s*\/\s*月$/.exec(card.price.trim());
   const amount = Number(price?.[1]?.replaceAll(",", ""));
   return {

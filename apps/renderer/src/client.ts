@@ -4,7 +4,6 @@ import { platforms } from "@rent-sift/rentals";
 export type Query = Desktop["search"]["params"];
 export type Report = Desktop["search"]["result"];
 export type SavedListing = Report["items"][number];
-export type PageReport = Desktop["open"]["result"];
 
 export const platformName = (id: string) => platforms.find((site) => site.id === id)?.name ?? id;
 export const money = (n: number | null) =>

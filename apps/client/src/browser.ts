@@ -25,7 +25,6 @@ async function launch() {
   }
 }
 
-// No scheduled retries. Only open() initiates a site navigation.
 export class RentalBrowser {
   #context: Promise<BrowserContext> | undefined;
   #launch: () => Promise<BrowserContext>;
@@ -83,15 +82,14 @@ export class RentalBrowser {
     const remaining =
       Math.max(this.#backoff.get(platform) ?? 0, this.#catalog().blockedUntil(platform)) -
       Date.now();
-    if (remaining > 0) {
-      return {
-        platform,
-        state: "rate_limited",
-        retryAfterSeconds: Math.ceil(remaining / 1000),
-        message: "平台限制了访问。已暂停该平台，请等待冷却结束后由用户检查原页面，不要自动重试。",
-      };
-    }
-    return undefined;
+    if (remaining <= 0) return undefined;
+    const retryAfterSeconds = Math.ceil(remaining / 1000);
+    return {
+      platform,
+      state: "rate_limited",
+      retryAfterSeconds,
+      message: `平台限流，请至少等待 ${retryAfterSeconds} 秒，再手动检查原窗口。`,
+    };
   }
 
   async #inspect(
@@ -101,20 +99,10 @@ export class RentalBrowser {
   ): Promise<{ report: PageReport; listings: Listing[] }> {
     const stop = this.#limit(site.id) ?? (this.#denied.has(page) ? handoff(site.id) : undefined);
     if (stop) return { report: stop, listings: [] };
-    try {
-      const result = await inspect(page, site, collect);
-      const limit = this.#limit(site.id);
-      return limit ? { report: limit, listings: [] } : result;
-    } catch {
-      return {
-        report: {
-          platform: site.id,
-          state: "unavailable",
-          message: "页面已切换或无法读取，请用户检查原窗口。",
-        },
-        listings: [],
-      };
-    }
+    const result = await inspect(page, site, collect);
+    // A list request can return 429 while the tab is being read.
+    const limit = this.#limit(site.id);
+    return limit ? { report: limit, listings: [] } : result;
   }
 
   async open(input: string): Promise<PageReport> {
@@ -125,7 +113,7 @@ export class RentalBrowser {
     const limit = this.#limit(platform);
     if (limit) return limit;
     if (this.#opening) {
-      return { platform, state: "busy", message: "正在打开其他页面，已忽略并发请求。" };
+      return { platform, state: "busy", message: "正在打开其他页面。" };
     }
 
     this.#opening = true;
@@ -143,7 +131,7 @@ export class RentalBrowser {
           this.#requested.get(tab)?.url === url.href ||
           tab.url() === url.href
         ) {
-          await tab.bringToFront();
+          if (!tab.isClosed()) await tab.bringToFront();
           return report;
         }
       }
@@ -154,7 +142,7 @@ export class RentalBrowser {
             platform,
             state: "busy",
             retryAfterSeconds: Math.ceil(remaining / 1000),
-            message: "打开过于频繁，请先使用现有页面。本次没有发起请求。",
+            message: "打开过于频繁，请使用现有页面。",
           }
         );
       }
@@ -199,7 +187,7 @@ export class RentalBrowser {
     return {
       pages,
       listings: matches,
-      saved: save && matches.length ? this.#catalog().save(matches) : 0,
+      saved: save ? this.#catalog().save(matches) : 0,
     };
   }
 

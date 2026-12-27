@@ -34,11 +34,13 @@ export function Overview(props: { report: Report }) {
   const metrics = () => props.report.metrics;
   const bins = createMemo(() => {
     const { step, buckets } = props.report;
-    const start = buckets[0]?.start ?? 0;
-    const count = ((buckets.at(-1)?.start ?? 0) - start) / step + 1;
-    const max = Math.max(1, ...buckets.map((b) => b.total));
+    const first = buckets[0];
+    const last = buckets.at(-1);
+    if (!first || !last) return [];
+    const count = (last.start - first.start) / step + 1;
+    const max = Math.max(...buckets.map((b) => b.total));
     return Array.from({ length: count }, (_, i) => {
-      const amount = start + i * step;
+      const amount = first.start + i * step;
       const n = buckets.find((b) => b.start === amount)?.total ?? 0;
       const label = `${money(amount)} 至 ${money(amount + step)} 以下 · ${n} 套`;
       return { amount, n, label, max };

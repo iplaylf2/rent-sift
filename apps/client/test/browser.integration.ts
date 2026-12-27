@@ -49,14 +49,11 @@ const html = (body: string) => ({ contentType: "text/html; charset=utf-8", body 
 
 test("a login redirect pauses the site and the user can return to the same tab", async (t) => {
   let loggedIn = false;
-  const { client, context, requests } = await session(t, async (route) => {
+  const { client, context, requests, db } = await session(t, async (route) => {
     const url = route.request().url();
     if (url === lianjia) return route.fulfill(html(card + card));
     if (url === woaiwojia && !loggedIn) {
-      return route.fulfill({
-        status: 200,
-        ...html(`<script>location.replace('/user/login/')</script>`),
-      });
+      return route.fulfill(html(`<script>location.replace('/user/login/')</script>`));
     }
     return route.fulfill(html(loggedIn ? otherCards : "<input value='private'>"));
   });
@@ -84,9 +81,11 @@ test("a login redirect pauses the site and the user can return to the same tab",
       ["5i5j", 2500],
     ],
   );
-  const filtered = await client.collect({ maxRent: 4000, keyword: "整租" });
+  assert.equal(db.search().metrics.total, 0);
+  const filtered = await client.collect({ maxRent: 4000, keyword: "整租" }, true);
+  assert.equal(filtered.saved, 1);
   assert.deepEqual(
-    filtered.listings.map(({ title }) => title),
+    db.search().items.map(({ title }) => title),
     ["整租·花园"],
   );
   assert.equal(requests.length, 4);
@@ -120,7 +119,7 @@ test("429 honors Retry-After across tabs and does not block unrelated sites", as
     async () => assert.fail("Unexpected browser launch"),
   );
   assert.equal((await otherSession.open(lianjia)).state, "rate_limited");
-  assert.ok((limited.retryAfterSeconds ?? 0) > 170);
+  assert.ok(limited.retryAfterSeconds && limited.retryAfterSeconds > 170);
   assert.deepEqual((await client.collect({})).listings, []);
   await context.pages()[0]?.close();
   assert.equal((await client.open("https://hz.lianjia.com/zufang/")).state, "rate_limited");

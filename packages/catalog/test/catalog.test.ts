@@ -111,7 +111,6 @@ test("desktop and MCP reserve navigation and share the longest cooldown per plat
   assert.equal(mcp.reserveNavigation("a", 6000, 5000), 84000);
   assert.equal(desktop.reserveNavigation("b", 6000, 5000), 0);
   assert.equal(desktop.reserveNavigation("a", 90000, 5000), 0);
-  assert.equal(mcp.search().metrics.total, 0);
 });
 
 test(

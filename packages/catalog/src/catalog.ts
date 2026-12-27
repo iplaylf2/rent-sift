@@ -1,9 +1,9 @@
-import { closeSync, existsSync, mkdirSync, openSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { type Listing, sift } from "@rent-sift/rentals";
+import { type Filters, type Listing, sift } from "@rent-sift/rentals";
 
 import * as rows from "./report.ts";
 
@@ -18,19 +18,16 @@ function catalogPath() {
   return resolve(process.env.RENT_SIFT_DATA_DIR || join(base, "rent-sift"), "rentals.sqlite3");
 }
 
-type Search = {
+type Search = Filters & {
   platform?: string | undefined;
   city?: string | undefined;
-  keyword?: string | undefined;
   minRent?: number | undefined;
-  maxRent?: number | undefined;
   starred?: boolean | undefined;
   reduced?: boolean | undefined;
   order?: "recent" | "low" | "high" | undefined;
   page?: number | undefined;
 };
 
-// One row per canonical listing. Triggers keep the price log in the same transaction.
 const schema = `
   CREATE TABLE access (
     platform TEXT PRIMARY KEY,
@@ -77,20 +74,19 @@ export class Catalog {
   readonly #db: DatabaseSync;
 
   constructor(path = catalogPath(), { readOnly = false } = {}) {
-    if (readOnly && !existsSync(path)) path = ":memory:";
-    const memory = path === ":memory:";
+    const memory = path === ":memory:" || (readOnly && !statSync(path, { throwIfNoEntry: false }));
     if (!memory && !readOnly) {
       mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
       closeSync(openSync(path, "a", 0o600));
     }
-    this.#db = new DatabaseSync(path, {
+    this.#db = new DatabaseSync(memory ? ":memory:" : path, {
       timeout,
       enableForeignKeyConstraints: true,
       readOnly: readOnly && !memory,
     });
     try {
       this.#initialize(readOnly && !memory);
-      if (readOnly) this.#db.exec("PRAGMA query_only=ON");
+      if (readOnly && memory) this.#db.exec("PRAGMA query_only=ON");
     } catch (error) {
       this.#db.close();
       throw error;
