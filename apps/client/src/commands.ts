@@ -1,5 +1,5 @@
 import { type History, type Report, search } from "@rent-sift/catalog/report";
-import { filters, type Preferences } from "@rent-sift/rentals";
+import { filters, type Preferences, preferences } from "@rent-sift/rentals";
 import { type } from "arktype";
 
 export type PageReport = {
@@ -10,14 +10,17 @@ export type PageReport = {
 };
 
 const byUrl = type({ "+": "reject", url: "string.url" });
+const saved = preferences.or("null");
 const params = {
   search,
   star: byUrl.merge({ "+": "reject", starred: "boolean" }),
   history: byUrl,
   remove: byUrl,
   demo: type({ "+": "reject", enabled: "boolean" }),
+  setPreferences: type({ "+": "reject", value: saved, expected: saved }),
+  clearLogin: type({ "+": "reject" }),
   close: type({ "+": "reject" }),
-  open: byUrl,
+  open: byUrl.merge({ "+": "reject", "login?": "boolean" }),
   collect: filters,
 };
 
@@ -27,6 +30,8 @@ type Results = {
   history: History;
   remove: null;
   demo: null;
+  setPreferences: null;
+  clearLogin: null;
   close: null;
   open: PageReport;
   collect: { pages: PageReport[]; saved: number };

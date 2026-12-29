@@ -101,7 +101,6 @@ nav,
 footer,
 .list-top,
 h2,
-.local,
 .label {
   display: flex;
   align-items: center;
@@ -161,13 +160,7 @@ nav .active::after {
 }
 .tools {
   margin-left: auto;
-  gap: 24px;
-}
-.local {
-  gap: 6px;
-  color: var(--muted);
-  font-size: 13px;
-  white-space: nowrap;
+  gap: 12px;
 }
 .primary {
   color: white;
@@ -633,6 +626,71 @@ dialog .icon {
 dialog .big {
   font-size: 29px;
 }
+.login-row {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.login-row button {
+  color: var(--accent);
+}
+dialog:has(.editor) {
+  width: min(556px, 94vw);
+}
+.editor .spread {
+  margin: 18px 0 12px;
+}
+.editor .spread button {
+  color: var(--accent);
+  font-size: 13px;
+  height: 34px;
+}
+.fields,
+.trip-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.trip-fields {
+  grid-template-columns: minmax(98px, 2fr) repeat(3, minmax(64px, 1fr)) 32px;
+  gap: 8px;
+  margin-bottom: 12px;
+  align-items: end;
+}
+.editor label {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  color: #535772;
+  min-width: 0;
+}
+.editor :is(input, select, textarea) {
+  min-width: 0;
+  width: 100%;
+  height: 38px;
+  margin: 0;
+  padding: 7px 10px;
+  border: 1px solid #dfe1ec;
+  border-radius: 8px;
+  color: #202138;
+  font: inherit;
+  appearance: auto;
+}
+.editor textarea {
+  height: auto;
+  resize: vertical;
+}
+.editor :is(input, select, textarea):focus-visible {
+  outline: 2px solid #8773fa;
+  outline-offset: 1px;
+}
+@media (max-width: 520px) {
+  .trip-fields {
+    grid-template-columns: 1fr 1fr;
+  }
+  .editor .spread span {
+    display: block;
+  }
+}
 .examples {
   flex-wrap: wrap;
 }
@@ -748,11 +806,14 @@ dialog .big {
     font-size: 30px;
   }
   .tools {
-    gap: 12px;
+    gap: 8px;
   }
 }
 @media (max-width: 870px) {
-  .local {
+  .tools button {
+    padding-inline: 10px;
+  }
+  .tools svg {
     display: none;
   }
   .heading,
@@ -779,7 +840,7 @@ dialog .big {
     font-size: 13px;
   }
 }
-@media (max-width: 720px) {
+@media (max-width: 780px) {
   .top {
     flex-wrap: wrap;
     height: auto;
@@ -789,6 +850,9 @@ dialog .big {
     order: 3;
     width: 100%;
     height: 45px;
+  }
+  .tools {
+    flex-wrap: wrap;
   }
   .welcome .city-art {
     display: none;

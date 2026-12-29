@@ -205,3 +205,93 @@ test("capture offers the saved city and applies only the visible hard filters", 
   assert.deepEqual(db.getPreferences(), preferences);
   assert.deepEqual(requests, ["https://sh.lianjia.com/zufang/"]);
 });
+
+test("desktop edits the shared preference, including transit, without silently overwriting another session", async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-edit-"));
+  const path = join(dir.path, "rentals.sqlite3");
+  using db = new Catalog(path);
+  using other = new Catalog(path);
+  await using app = await desktop(db);
+  const { button, page } = app;
+  const dialog = page.getByRole("dialog");
+  const field = (name: string) => dialog.getByLabel(name, { exact: true });
+  await button("找房偏好").click();
+  await field("城市").fill(" 上海 ");
+  await dialog.getByRole("combobox", { name: "出租方式" }).selectOption("整租");
+  await field("居室数").fill("2");
+  await field("月租下限（元）").fill("2000");
+  await field("月租上限（元）").fill("1000");
+  await field("关键词").fill("花园");
+  await button("添加目的地").click();
+  await field("目的地").fill("临时站");
+  await button("添加目的地").click();
+  await field("目的地").last().fill("中央站");
+  await field("换乘上限").last().fill("0");
+  await field("分钟上限").last().fill("30");
+  await field("优先级").last().fill("1");
+  await button("移除目的地").first().click();
+  await field("备注").fill("安静");
+  await button("保存偏好").click();
+  await page.getByText(/月租下限不能高于上限/).waitFor();
+  assert.equal(other.getPreferences(), null);
+  await field("月租上限（元）").fill("4800");
+  await button("保存偏好").click();
+  await dialog.waitFor({ state: "detached" });
+  const saved = {
+    filters: {
+      city: "上海",
+      minRent: 2000,
+      maxRent: 4800,
+      bedrooms: 2,
+      rentalType: "整租",
+      keyword: "花园",
+    },
+    publicTransit: [{ destination: "中央站", maxMinutes: 30, maxTransfers: 0, priority: 1 }],
+    notes: "安静",
+  } satisfies Preferences;
+  assert.deepEqual(other.getPreferences(), saved);
+  await button("采集房源").click();
+  await button("链家 · 上海").waitFor();
+  await button("关闭").click();
+  await button("找房偏好").click();
+  assert.equal(await dialog.getByRole("combobox", { name: "出租方式" }).inputValue(), "整租");
+  assert.equal(await field("备注").inputValue(), "安静");
+  assert.equal(await field("换乘上限").inputValue(), "0");
+  other.setPreferences({ ...saved, notes: "更新" });
+  await button("保存偏好").click();
+  await page.getByText(/其他窗口已修改偏好/).waitFor();
+  assert.equal(other.getPreferences()?.notes, "更新");
+  await button("关闭").click();
+  await button("找房偏好").click();
+  assert.equal(await field("备注").inputValue(), "更新");
+  await button("清空偏好").click();
+  assert.ok(other.getPreferences());
+  await button("确认清空全部偏好").click();
+  await dialog.waitFor({ state: "detached" });
+  assert.equal(other.getPreferences(), null);
+});
+
+test("the login dialog uses the preferred city and asks before clearing browser data", async (t) => {
+  const { db, client, requests } = await session(t, (route) =>
+    route.fulfill(
+      html(`
+    <div class="typeShowUser"><span class="btn-login" onclick="document.querySelector('dialog').showModal()">登录</span></div>
+    <dialog><span>扫码登录</span></dialog>`),
+    ),
+  );
+  const saved = { filters: { city: "北京" } };
+  db.setPreferences(saved);
+  await using app = await desktop(db, client);
+  const { button, page } = app;
+  await button("平台登录").click();
+  await button("登录链家").click();
+  await page.getByText(/已打开登录弹窗/).waitFor();
+  assert.deepEqual(requests, ["https://bj.lianjia.com/zufang/"]);
+  await button("结束浏览").click();
+  await page.getByText(/保留登录资料/).waitFor();
+  await button("清除登录资料").click();
+  await page.getByText(/将清除所有平台/).waitFor();
+  await button("确认清除全部登录资料").click();
+  await page.getByText(/已清除本机登录资料/).waitFor();
+  assert.deepEqual(db.getPreferences(), saved);
+});

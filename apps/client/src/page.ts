@@ -9,7 +9,7 @@ export function handoff(platform: string): PageReport {
   return {
     platform,
     state: "needs_human",
-    message: "请在原窗口登录或验证，回到列表后确认。",
+    message: "请在原窗口完成登录或验证，完成后确认。",
   };
 }
 
@@ -26,7 +26,7 @@ export async function inspect(
 
   const snapshot = await page
     .evaluate(
-      ({ selectors, action: intent, expectedUrl, host }) => {
+      ({ selectors, action: intent, expectedUrl, entry }) => {
         // oxlint-disable-next-line unicorn/consistent-function-scoping -- Patchright serializes this callback into the page.
         function visible(node: HTMLElement) {
           if (!node.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
@@ -44,6 +44,7 @@ export async function inspect(
         const challenge = [
           'input[type="password"]',
           'input[autocomplete="one-time-code"]',
+          'input[placeholder*="验证码"]',
           'iframe[src*="captcha" i]',
           'iframe[src*="/login" i]',
           'iframe[title*="验证"]',
@@ -59,7 +60,7 @@ export async function inspect(
           Array.from(document.querySelectorAll<HTMLElement>(challenge.join(","))).some(visible) ||
           Array.from(
             document.querySelectorAll<HTMLElement>(
-              'dialog, [role="dialog"], h1, h2, [aria-modal="true"], [class*="verify" i], [class*="modal" i]',
+              'dialog, [role="dialog"], h1, h2, [aria-modal="true"], [class*="verify" i], [class*="modal" i], [class*="login" i]',
             ),
           ).some((node) => prompt.test(visibleText(node)))
         ) {
@@ -67,36 +68,27 @@ export async function inspect(
         }
 
         if (intent === "login") {
-          const entries = Array.from(
-            document.querySelectorAll<HTMLElement>("a, button, [role=button]"),
-          ).filter((node) => {
-            if (!/^登\s*录(?:\s*[/／]\s*注册)?$/.test(visibleText(node).trim())) return false;
-            if (
-              node.closest('form, [form], dialog, [role="dialog"], [aria-modal="true"]') ||
-              node.closest(selectors.card)
+          if (!entry) return "manual";
+          const controls = Array.from(document.querySelectorAll<HTMLElement>(entry)).filter(
+            visible,
+          );
+          const control = controls[0];
+          if (
+            controls.length !== 1 ||
+            !control ||
+            !/^登\s*录$/.test(control.innerText.trim()) ||
+            control.closest('form, [form], a, dialog, [role="dialog"], [aria-modal="true"]') ||
+            control.closest(selectors.card)
+          )
+            return "manual";
+          const rect = control.getBoundingClientRect();
+          if (
+            !control.contains(
+              document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2),
             )
-              return false;
-            const rect = node.getBoundingClientRect();
-            if (
-              !node.contains(
-                document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2),
-              )
-            )
-              return false;
-            const href = node.closest("a")?.getAttribute("href");
-            if (!href || /^javascript:\s*(?:void\(0\))?;?$/i.test(href)) return true;
-            const link = URL.parse(href, document.baseURI);
-            return (
-              link &&
-              link.protocol === "https:" &&
-              !link.port &&
-              !link.username &&
-              !link.password &&
-              new RegExp(host).test(link.hostname)
-            );
-          });
-          if (entries.length !== 1) return "manual";
-          entries[0]!.click();
+          )
+            return "manual";
+          control.click();
           return "clicked";
         }
         if (intent === "open") return [];
@@ -114,7 +106,12 @@ export async function inspect(
             };
           });
       },
-      { selectors: site.selectors, action, expectedUrl: url.href, host: site.host.source },
+      {
+        selectors: site.selectors,
+        action,
+        expectedUrl: url.href,
+        entry: "entry" in site.login ? site.login.entry : undefined,
+      },
     )
     .catch((error: unknown) => {
       if (page.isClosed() || page.url() !== url.href) return null;
@@ -128,10 +125,19 @@ export async function inspect(
     };
   if (!snapshot || page.url() !== url.href) return { report: handoff(platform), listings: [] };
   if (typeof snapshot === "string") {
-    const message =
-      snapshot === "clicked"
-        ? "已点击登录入口。请完成登录，回到列表后确认。"
-        : "请在原窗口手动登录或确认已登录。";
+    const opened =
+      snapshot === "clicked" &&
+      (await page
+        .getByText(/^(扫码登录|短信登录|密码登录)$/)
+        .first()
+        .waitFor({ state: "visible", timeout: 4000 })
+        .then(
+          () => true,
+          () => false,
+        ));
+    const message = opened
+      ? "已打开登录弹窗。请在原站完成登录后确认。"
+      : "未检测到登录弹窗，请在原窗口检查是否已登录。";
     return { report: { platform, state: "needs_human", message }, listings: [] };
   }
   const collect = action === "collect";

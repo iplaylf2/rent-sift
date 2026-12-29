@@ -6,7 +6,7 @@ import { createMemo, createSignal, For, Loading, onSettled, Show, type Element }
 import { call, date, errorText, money, platformName, type SavedListing } from "./client.ts";
 import { Change } from "./Overview.tsx";
 
-function Dialog(props: { title: string; onClose: () => void; children: Element }) {
+export function Dialog(props: { title: string; onClose: () => void; children: Element }) {
   let dialog: HTMLDialogElement | undefined;
   onSettled(() => dialog?.showModal());
   return (
@@ -25,6 +25,71 @@ function Dialog(props: { title: string; onClose: () => void; children: Element }
       </div>
       {props.children}
     </dialog>
+  );
+}
+
+export function Logins(props: { preferences: Preferences | null; onClose: () => void }) {
+  const [busy, setBusy] = createSignal(false);
+  const [confirm, setConfirm] = createSignal(false);
+  const [message, setMessage] = createSignal("");
+
+  async function run(action: "open" | "close" | "clearLogin", url = "") {
+    if (action === "clearLogin" && !confirm()) {
+      setConfirm(true);
+      setMessage("将清除所有平台的本机登录状态和浏览记录，保留房源和找房偏好。");
+      return;
+    }
+    setBusy(true);
+    setConfirm(false);
+    try {
+      if (action === "open") {
+        const result = await call("open", { url, login: true });
+        setMessage(result.message);
+      } else {
+        await call(action, {});
+        setMessage(action === "close" ? "已结束本次浏览，保留登录资料。" : "已清除本机登录资料。");
+      }
+    } catch (e) {
+      setMessage(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog title="平台登录" onClose={props.onClose}>
+      <p>请在原站登录。桌面端和 Agent 共用本机登录资料，同一时间只能在一个会话中浏览。</p>
+      <For each={platforms}>
+        {(site) => {
+          const target = () => site.listUrl(props.preferences?.filters.city ?? "") ?? site.example;
+          return (
+            <div class="spread login-row">
+              <strong>
+                <i class={`dot ${site.id}`} />
+                {site.name} · {site.city(new URL(target()))}
+              </strong>
+              <button type="button" disabled={busy()} onClick={() => void run("open", target())}>
+                登录{site.name}
+              </button>
+            </div>
+          );
+        }}
+      </For>
+      {message() && <output class="notice">{message()}</output>}
+      <div class="actions">
+        <button
+          type="button"
+          disabled={busy()}
+          class="danger"
+          onClick={() => void run("clearLogin")}
+        >
+          {confirm() ? "确认清除全部登录资料" : "清除登录资料"}
+        </button>
+        <button type="button" disabled={busy()} onClick={() => void run("close")}>
+          结束浏览
+        </button>
+      </div>
+    </Dialog>
   );
 }
 

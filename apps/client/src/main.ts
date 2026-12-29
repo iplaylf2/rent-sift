@@ -84,11 +84,11 @@ serveStdio(() => {
   server.registerTool(
     "open_rentals",
     {
-      description: `按需逐个打开租房列表。${handoff}`,
+      description: `按需逐个打开租房列表或平台登录页。与桌面端共用本机登录资料，同时只能在一个会话中浏览。${handoff}`,
       inputSchema: type({
         "+": "reject",
         url: type("string.url").describe("租房列表的 HTTPS 地址"),
-        login: type.boolean.describe("用户要求登录时，尝试点击原站登录入口").default(false),
+        login: type.boolean.describe("用户要求登录时，打开原站的登录弹窗或登录页").default(false),
       }),
     },
     async ({ url, login }) => result(await browser.open(url, login)),
@@ -130,7 +130,7 @@ serveStdio(() => {
   server.registerTool(
     "close_browser",
     {
-      description: "用户结束浏览后关闭临时浏览器。验证时保留窗口。",
+      description: "用户结束浏览后关闭窗口，保留本机登录资料。验证时保留窗口。",
       inputSchema: empty,
     },
     async () => {

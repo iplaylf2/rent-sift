@@ -8,6 +8,7 @@ export interface Platform {
   host: RegExp;
   city: (url: URL) => string;
   listUrl: (city: string) => string | undefined;
+  login: { entry: string } | { url: (list: URL) => URL };
   listPath: RegExp;
   detailPath: RegExp;
   selectors: {
@@ -55,6 +56,13 @@ export const platforms: readonly [Platform, ...Platform[]] = [
   {
     id: "5i5j",
     name: "我爱我家",
+    login: {
+      url(list) {
+        const login = new URL("/user/login/", list);
+        login.searchParams.set("preUrl", list.href);
+        return login;
+      },
+    },
     ...cities({ ...shared, sz: "苏州" }, "https://hz.5i5j.com/smart/zufang/"),
     host: /^[a-z0-9-]+\.5i5j\.com$/,
     listPath: /^\/(?:smart\/zufang|zufang|zu)(?:\/|$)/,
@@ -70,6 +78,7 @@ export const platforms: readonly [Platform, ...Platform[]] = [
   {
     id: "lianjia",
     name: "链家",
+    login: { entry: ".typeShowUser span.btn-login" },
     ...cities(
       { ...shared, sz: "深圳", su: "苏州", gz: "广州", cq: "重庆", xa: "西安" },
       "https://bj.lianjia.com/zufang/",

@@ -2,13 +2,14 @@ import { closeSync, mkdirSync, openSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { isDeepStrictEqual } from "node:util";
 
 import { type Listing, listingsByUrl, type Preferences, preferences } from "@rent-sift/rentals";
 import { bedroomCount, rentalType } from "@rent-sift/rentals/text";
 
 import * as rows from "./report.ts";
 
-function catalogPath() {
+export function dataDirectory() {
   const home = homedir();
   const base =
     process.platform === "win32"
@@ -16,7 +17,7 @@ function catalogPath() {
       : process.platform === "darwin"
         ? join(home, "Library", "Application Support")
         : process.env.XDG_DATA_HOME || join(home, ".local", "share");
-  return resolve(process.env.RENT_SIFT_DATA_DIR || join(base, "rent-sift"), "rentals.sqlite3");
+  return resolve(process.env.RENT_SIFT_DATA_DIR || join(base, "rent-sift"));
 }
 
 type Search = typeof rows.search.infer;
@@ -79,7 +80,7 @@ const sleep = new Int32Array(new SharedArrayBuffer(4));
 export class Catalog {
   readonly #db: DatabaseSync;
 
-  constructor(path = catalogPath(), { readOnly = false } = {}) {
+  constructor(path = join(dataDirectory(), "rentals.sqlite3"), { readOnly = false } = {}) {
     const memory = path === ":memory:" || (readOnly && !statSync(path, { throwIfNoEntry: false }));
     if (!memory && !readOnly) {
       mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -161,15 +162,19 @@ export class Catalog {
     return row ? preferences.assert(JSON.parse(String(row.data))) : null;
   }
 
-  setPreferences(value: Preferences | null) {
-    if (value === null) {
-      this.#db.exec("DELETE FROM preferences");
-      return;
-    }
-    this.#db
-      .prepare(`INSERT INTO preferences(id, data) VALUES (1, ?)
-      ON CONFLICT(id) DO UPDATE SET data=excluded.data`)
-      .run(JSON.stringify(value));
+  setPreferences(value: Preferences | null, expected?: Preferences | null) {
+    this.#transaction("BEGIN IMMEDIATE", () => {
+      if (expected !== undefined && !isDeepStrictEqual(this.getPreferences(), expected))
+        throw new Error("其他窗口已修改偏好，请关闭后重新打开，核对后再保存。");
+      if (value === null) {
+        this.#db.exec("DELETE FROM preferences");
+        return;
+      }
+      this.#db
+        .prepare(`INSERT INTO preferences(id, data) VALUES (1, ?)
+        ON CONFLICT(id) DO UPDATE SET data=excluded.data`)
+        .run(JSON.stringify(value));
+    });
   }
 
   blockedUntil(platform: string) {

@@ -79,6 +79,7 @@ test("a visible challenge at the original URL blocks reads and new navigation", 
   );
   assert.equal((await client.open(lianjia)).state, "needs_human");
   assert.deepEqual((await client.collect({})).listings, []);
+  assert.equal((await client.open(lianjia, true)).state, "needs_human");
   assert.equal((await client.open(`${lianjia}pg2/`)).state, "needs_human");
   const tab = context.pages()[0];
   assert.ok(tab);
@@ -96,10 +97,10 @@ test("429 honors Retry-After across tabs and does not block unrelated sites", as
   );
   const limited = await client.open(lianjia);
   assert.equal(limited.state, "rate_limited");
-  const otherSession = new RentalBrowser(
-    () => db,
-    async () => assert.fail("Unexpected browser launch"),
-  );
+  const otherSession = new RentalBrowser(() => db, {
+    launch: async () => assert.fail("Unexpected browser launch"),
+    clear: async () => {},
+  });
   assert.equal((await otherSession.open(lianjia)).state, "rate_limited");
   assert.ok(limited.retryAfterSeconds && limited.retryAfterSeconds > 170);
   assert.deepEqual((await client.collect({})).listings, []);
@@ -148,41 +149,71 @@ test("an in-page rate limit pauses collection even when old cards remain", async
   assert.deepEqual(requests, [lianjia, "https://bj.lianjia.com/list"]);
 });
 
-test("a login request opens a single visible entry and hands off without reading the list", async (t) => {
+const loginEntry = '<span class="typeShowUser"><span class="btn-login">登录</span>/注册</span>';
+
+test("Lianjia waits for the header and opens the in-page dialog just once", async (t) => {
   const { client, context, requests } = await session(t, (route) =>
     route.fulfill(
-      html(`<header style="margin-top:220px"><a href="#" onclick="document.querySelector('dialog').showModal();return false">登录</a>
-      <a hidden>登录</a></header><dialog>扫码登录</dialog>${card}`),
+      html(`
+      <header></header><div hidden class="login-panel"><span>扫码登录</span><span>短信登录</span><span>密码登录</span></div>
+      <script>
+        setTimeout(() => {
+          document.querySelector("header").innerHTML = '${loginEntry}';
+          document.querySelector(".btn-login").onclick = () => {
+            document.querySelector(".login-panel").toggleAttribute("hidden");
+          };
+        }, 80);
+      </script>${card}`),
     ),
   );
-  assert.equal((await client.open(lianjia)).state, "ready");
-  const tab = context.pages()[0]!;
-  assert.equal(await tab.locator("dialog").isVisible(), false);
   const result = await client.open(lianjia, true);
   assert.equal(result.state, "needs_human");
-  assert.equal(await tab.locator("dialog").isVisible(), true);
+  assert.match(result.message, /已打开登录弹窗/);
+  const page = context.pages()[0]!;
+  assert.equal((await client.open(lianjia, true)).state, "needs_human");
+  assert.equal(await page.getByText("短信登录").isVisible(), true);
   assert.deepEqual((await client.collect({})).listings, []);
-  await tab.keyboard.press("Escape");
-  await tab.locator("dialog").waitFor({ state: "hidden" });
-  assert.equal((await client.collect({ rentalType: "整租" })).listings.length, 1);
+  await page.locator(".login-panel").evaluate((node) => node.setAttribute("hidden", ""));
+  assert.equal((await client.collect({})).listings.length, 1);
   assert.deepEqual(requests, [lianjia]);
 });
 
-test("login never submits a form, follows an external link, or clicks through a challenge", async (t) => {
+test("login does not activate links, forms, ambiguous controls or challenges", async (t) => {
   const { client, context, requests } = await session(t, (route) => route.fulfill(html(card)));
   await client.open(lianjia);
   const tab = context.pages()[0]!;
   for (const body of [
-    "<form><button>登录</button></form>",
-    '<a href="https://elsewhere.invalid/">登录</a>',
-    '<a href="/login/">登录</a><div role="dialog">人机验证</div>',
-    '<button>登录</button><a href="/login/">登录</a>',
+    `<form>${loginEntry}</form>`,
+    `<a href="https://elsewhere.invalid/">${loginEntry}</a>`,
+    `${loginEntry}<div role="dialog">安全验证</div>`,
+    loginEntry + loginEntry,
   ]) {
     await tab.setContent(`<div onclick="this.dataset.clicked = 'yes'">${body}</div>`);
     assert.equal((await client.open(lianjia, true)).state, "needs_human");
     assert.equal(await tab.locator("[data-clicked]").count(), 0);
   }
   assert.deepEqual(requests, [lianjia]);
+});
+
+test("5i5j opens the official login page with the requested list as return URL", async (t) => {
+  const url = woaiwojia;
+  const { client, context, requests } = await session(t, (route) =>
+    route.fulfill(html('<input type="password">' + card)),
+  );
+  const result = await client.open(url, true);
+  assert.equal(result.state, "needs_human");
+  const login = new URL(requests[0]!);
+  assert.equal(login.origin + login.pathname, "https://bj.5i5j.com/user/login/");
+  assert.equal(login.searchParams.get("preUrl"), url);
+  assert.equal((await client.open(url)).state, "needs_human");
+  assert.equal((await client.open(url, true)).state, "needs_human");
+  assert.deepEqual((await client.collect({})).listings, []);
+  assert.deepEqual(requests, [login.href]);
+  const page = context.pages()[0]!;
+  await page.goto(url);
+  await page.setContent(card);
+  assert.equal((await client.open(url)).state, "ready");
+  assert.equal(requests.length, 2);
 });
 
 test("an independent adapter can provide structured facts without changing filtering or storage", async (t) => {
@@ -195,6 +226,7 @@ test("an independent adapter can provide structured facts without changing filte
     detailPath: /^\/units\/\d+$/,
     city: () => "示例城",
     listUrl: () => "https://sample.invalid/homes/",
+    login: { entry: "span.sign-in" },
     selectors: { card: "article", link: "a", price: "strong", details: "code" },
     readCard({ title, price, details }, city) {
       const [type, count] = details.split("/");

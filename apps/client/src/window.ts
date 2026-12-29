@@ -33,9 +33,8 @@ export async function openDesktop(
   const page = context.pages()[0] ?? (await context.newPage());
   let demo: Catalog | undefined;
   const catalog = () => demo ?? db;
-  function capture() {
+  function requireLocal() {
     if (demo) throw new Error("请先退出示例");
-    return browser;
   }
   const run = dispatcher({
     search: (query) => ({
@@ -57,13 +56,28 @@ export async function openDesktop(
       demo = enabled ? createDemo() : undefined;
       return null;
     },
+    setPreferences: ({ value, expected }) => {
+      requireLocal();
+      db.setPreferences(value, expected);
+      return null;
+    },
+    clearLogin: async () => {
+      requireLocal();
+      await browser.clearLogin();
+      return null;
+    },
     close: async () => {
+      requireLocal();
       await browser.close();
       return null;
     },
-    open: ({ url }) => capture().open(url),
+    open: ({ url, login }) => {
+      requireLocal();
+      return browser.open(url, login);
+    },
     collect: async (filters) => {
-      const { pages, saved } = await capture().collect(filters, true);
+      requireLocal();
+      const { pages, saved } = await browser.collect(filters, true);
       return { pages, saved };
     },
   });

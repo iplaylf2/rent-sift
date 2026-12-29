@@ -15,6 +15,7 @@ test-results/
 
 *.sqlite3
 *.sqlite3-*
+rent-sift-chromium/
 
 /docs/**/*.png
 /docs/**/*.jpg

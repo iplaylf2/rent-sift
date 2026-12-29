@@ -1,10 +1,11 @@
 import type { Catalog } from "@rent-sift/catalog";
 import { type Platform, platformFor } from "@rent-sift/platforms";
 import { type Filters, type Listing, listingsByUrl, matches } from "@rent-sift/rentals";
-import { type BrowserContext, chromium, type Page } from "patchright";
+import type { BrowserContext, Page } from "patchright";
 
 import type { PageReport } from "./commands.ts";
 import { handoff, inspect } from "./page.ts";
+import { browserProfile } from "./profile.ts";
 
 const navigationInterval = 5_000;
 const minimumBackoff = 60_000;
@@ -16,28 +17,18 @@ function retryAt(value: string | undefined) {
   return Math.max(now + minimumBackoff, Number.isSafeInteger(deadline) ? deadline : 0);
 }
 
-async function launch() {
-  const browser = await chromium.launch({ headless: false });
-  try {
-    return await browser.newContext({ viewport: null, locale: "zh-CN", acceptDownloads: false });
-  } catch (error) {
-    await browser.close();
-    throw error;
-  }
-}
-
 export class RentalBrowser {
   #context: Promise<BrowserContext> | undefined;
-  #launch: () => Promise<BrowserContext>;
+  #profile: ReturnType<typeof browserProfile>;
   #opening = false;
   #requested = new WeakMap<Page, { site: Platform; url: string }>();
   #denied = new WeakSet<Page>();
   #backoff = new Map<string, number>();
   #catalog: () => Catalog;
 
-  constructor(catalog: () => Catalog, start = launch) {
+  constructor(catalog: () => Catalog, profile = browserProfile()) {
     this.#catalog = catalog;
-    this.#launch = start;
+    this.#profile = profile;
   }
 
   #site(page: Page) {
@@ -45,7 +36,7 @@ export class RentalBrowser {
   }
 
   async #start() {
-    const context = await this.#launch();
+    const context = await this.#profile.launch();
     context.once("close", () => {
       this.#context = undefined;
     });
@@ -111,7 +102,8 @@ export class RentalBrowser {
     const site = platformFor(url);
     if (!site) throw new Error("请输入支持平台的 HTTPS 租房列表网址。");
     const platform = site.id;
-    const action = login ? "login" : "open";
+    const target = login && "url" in site.login ? site.login.url(url) : url;
+    const action = login && "entry" in site.login ? "login" : "open";
     const limit = this.#limit(platform);
     if (limit) return limit;
     if (this.#opening) {
@@ -127,7 +119,7 @@ export class RentalBrowser {
       const context = await this.#context;
       for (const tab of context.pages()) {
         if (this.#site(tab) !== site) continue;
-        const same = this.#requested.get(tab)?.url === url.href || tab.url() === url.href;
+        const same = this.#requested.get(tab)?.url === target.href || tab.url() === target.href;
         const { report } = await this.#inspect(tab, site, same ? action : "open");
         if (report.state !== "ready" || same) {
           if (!tab.isClosed()) await tab.bringToFront();
@@ -146,15 +138,19 @@ export class RentalBrowser {
         );
       }
 
-      const page = await context.newPage();
+      const first = context.pages()[0];
+      const page =
+        first?.url() === "about:blank" && !this.#requested.has(first)
+          ? first
+          : await context.newPage();
       const paused = this.#limit(platform);
       if (paused) {
         await page.close();
         return paused;
       }
-      this.#requested.set(page, { site, url: url.href });
+      this.#requested.set(page, { site, url: target.href });
       try {
-        await page.goto(url.href, { waitUntil: "domcontentloaded" });
+        await page.goto(target.href, { waitUntil: "domcontentloaded" });
       } catch {
         return (
           this.#limit(platform) ?? {
@@ -163,6 +159,14 @@ export class RentalBrowser {
             message: "加载未完成，请用户检查原窗口，勿自动重试。",
           }
         );
+      }
+      if (login && "entry" in site.login && page.url() === target.href && !this.#denied.has(page)) {
+        // The site's header may be rendered after DOMContentLoaded. Never repeat the click.
+        await page
+          .locator(site.login.entry)
+          .first()
+          .waitFor({ state: "visible", timeout: 3000 })
+          .catch(() => {});
       }
       return (await this.#inspect(page, site, action)).report;
     } finally {
@@ -195,6 +199,10 @@ export class RentalBrowser {
 
   async close() {
     const context = await this.#context;
-    await context?.browser()?.close();
+    await context?.close();
+  }
+
+  clearLogin() {
+    return this.#profile.clear();
   }
 }

@@ -15,10 +15,10 @@ export async function session(t: TestContext, respond: (route: Route) => Promise
   });
   const db = new Catalog(":memory:");
   t.onTestFinished(() => db[Symbol.dispose]());
-  const client = new RentalBrowser(
-    () => db,
-    async () => context,
-  );
+  const client = new RentalBrowser(() => db, {
+    launch: async () => context,
+    clear: async () => {},
+  });
   return { client, requests, context, db };
 }
 

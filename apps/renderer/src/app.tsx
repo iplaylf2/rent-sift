@@ -10,6 +10,7 @@ import {
   Heart,
   House,
   LayoutGrid,
+  LogIn,
   MapPin,
   Plus,
   RefreshCw,
@@ -41,8 +42,9 @@ import {
   type Query,
   type SavedListing,
 } from "./client.ts";
-import { Capture, Details } from "./Dialogs.tsx";
+import { Capture, Details, Logins } from "./Dialogs.tsx";
 import { Change, CityArt, Overview } from "./Overview.tsx";
+import { PreferenceEditor } from "./PreferenceEditor.tsx";
 
 const tabs = {
   all: { name: "全部房源", icon: LayoutGrid },
@@ -75,7 +77,7 @@ function Select(props: {
 function App() {
   const [query, setQuery] = createSignal<Query>({});
   const [selected, setSelected] = createSignal<SavedListing>();
-  const [capture, setCapture] = createSignal(false);
+  const [dialog, setDialog] = createSignal<"capture" | "preferences" | "login">();
   const [error, setError] = createSignal("");
   const report = createDeferred(() => {
     const { keyword, ...filters } = query();
@@ -116,7 +118,8 @@ function App() {
     }
   }
   const mode = () => (query().starred ? "starred" : query().reduced ? "reduced" : "all");
-  const add = () => setCapture(true);
+  const add = () => setDialog("capture");
+  const dismiss = () => setDialog(undefined);
   return (
     <>
       <header>
@@ -155,10 +158,14 @@ function App() {
               </button>
             ) : (
               <>
-                <span class="local">
-                  <Database />
-                  本地存储
-                </span>
+                <button type="button" onClick={() => setDialog("preferences")}>
+                  <SlidersHorizontal />
+                  找房偏好
+                </button>
+                <button type="button" onClick={() => setDialog("login")}>
+                  <LogIn />
+                  平台登录
+                </button>
                 {report().cities.length > 0 && (
                   <button type="button" class="primary" onClick={add}>
                     <Plus />
@@ -393,12 +400,14 @@ function App() {
           </>
         )}
       </main>
-      <Show when={capture()}>
-        <Capture
-          preferences={report().preferences}
-          onClose={() => setCapture(false)}
-          refresh={reload}
-        />
+      <Show when={dialog() === "preferences"}>
+        <PreferenceEditor preferences={report().preferences} onClose={dismiss} refresh={reload} />
+      </Show>
+      <Show when={dialog() === "login"}>
+        <Logins preferences={report().preferences} onClose={dismiss} />
+      </Show>
+      <Show when={dialog() === "capture"}>
+        <Capture preferences={report().preferences} onClose={dismiss} refresh={reload} />
       </Show>
       <Show when={selected()} keyed>
         {(item) => (
