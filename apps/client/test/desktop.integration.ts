@@ -452,9 +452,19 @@ test("a saved collection opens its report and a later analysis can be read and a
     ],
   });
   await button("刷新报告").click();
-  const history = page.getByLabel("报告历史");
-  await history.selectOption(String(analysisId));
-  await page.getByText(title, { exact: true }).waitFor();
+  const history = page.getByRole("complementary", { name: "报告列表" });
+  const entry = history.getByRole("button", { name: new RegExp(title) });
+  await entry.waitFor();
+  assert.equal(db.reports().history[1]?.kind, "capture");
+  assert.equal(await page.locator('.report-entry[aria-current="true"]').count(), 1);
+  await page.getByText("重复 1", { exact: true }).waitFor();
+  await button("采集记录").click();
+  await entry.waitFor({ state: "hidden" });
+  await button("找房分析").click();
+  await entry.click();
+  await page.getByRole("heading", { name: title }).waitFor();
+  assert.equal(await entry.getAttribute("aria-current"), "true");
+  assert.equal(await page.locator(".report-number").innerText(), "#" + analysisId);
   await page.getByText("<b>核实租期</b>").waitFor();
   assert.equal(await page.locator(".caution b").count(), 0);
   await button("按月租从低到高").click();
@@ -466,7 +476,17 @@ test("a saved collection opens its report and a later analysis can be read and a
   assert.equal(db.search({ starred: true }).items[0]?.url, item.url);
   await button(item.title).click();
   await button("复制原始链接").waitFor();
+  assert.ok(await button("上一套").isDisabled());
+  await button("移出房源库").click();
+  await button("下一套").click();
+  await page.getByRole("dialog").getByText(listing.title).waitFor();
+  assert.ok(await button("下一套").isDisabled());
+  assert.equal(await button("确认删除房源和租金记录").count(), 0);
   await button("关闭").click();
+  await page.waitForFunction(
+    (expected) => document.activeElement?.textContent?.trim() === expected,
+    listing.title,
+  );
   await page.setViewportSize({ width: 375, height: 770 });
   assert.equal(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
@@ -478,4 +498,112 @@ test("a saved collection opens its report and a later analysis can be read and a
   assert.equal(db.search().metrics.total, 2);
   assert.equal(db.reports().history.length, 1);
   assert.deepEqual(requests, ["https://hz.5i5j.com/zufang/"]);
+});
+
+test("reading a long report preserves its place through navigation, updates and search", async () => {
+  using db = new Catalog(":memory:");
+  const rows = Array.from({ length: 45 }, (_, i) => ({
+    ...listing,
+    title: "整租 · 测试小区 " + (i + 1) + " 幢",
+    url: listing.url + i,
+    monthlyRent: 6000 - i,
+  }));
+  db.save(rows);
+  const archive = db.publish({
+    title: "同名报告",
+    summary: "全部记录",
+    caveat: "先确认交房时间",
+    candidates: rows.map((row, i) => ({
+      url: row.url,
+      reason: "采光和面积",
+      caution: i === 44 ? "核实车位" : "询问租期",
+    })),
+  });
+  const brief = {
+    title: "同名报告",
+    summary: "完整对比见报告 #" + archive + "。报告 #999 已删除。",
+    caveat: "先确认交房时间",
+    candidates: [],
+  };
+  db.publish(brief);
+  await using app = await desktop(db);
+  const { button, page } = app;
+  await button("找房报告").click();
+  await button("报告 #" + archive).click();
+  await page.getByText("全部记录", { exact: true }).waitFor();
+  const search = page.getByLabel("搜索报告内房源");
+  await search.fill("核实车位");
+  await button(rows[44]!.title).waitFor();
+  assert.equal(await page.locator(".compare-row").count(), 1);
+  await search.fill("采光");
+  await button("按月租从低到高").click();
+  await button(rows[25]!.title).click();
+  await button("下一套").click();
+  await page.getByRole("dialog").getByText(rows[24]!.title).waitFor();
+  await page.keyboard.press("Escape");
+  await button(rows[24]!.title).waitFor();
+  assert.equal(await page.locator(".compare-row").count(), 40);
+  await page.getByRole("button", { name: /显示更多房源/ }).click();
+  const body = page.locator(".report-body");
+  await body.evaluate((el) => {
+    el.scrollTop = 1100;
+  });
+  await page.waitForFunction(() => document.querySelector(".report-body")?.scrollTop === 1100);
+  await button("上一份报告").click();
+  await button("报告 #" + archive).waitFor();
+  assert.equal(await button("报告 #999").count(), 0);
+  assert.equal(await body.evaluate((el) => el.scrollTop), 0);
+  await button("下一份报告").click();
+  await button("恢复推荐顺序").waitFor();
+  assert.equal(await search.inputValue(), "采光");
+  assert.equal(await page.locator(".compare-row").count(), rows.length);
+  await page.waitForFunction(() => document.querySelector(".report-body")?.scrollTop === 1100);
+  await button("收起报告列表").click();
+  await page.getByLabel("搜索报告", { exact: true }).waitFor({ state: "hidden" });
+  await button("展开报告列表").click();
+  await button("全部房源").click();
+  await button("找房报告").click();
+  await page.getByText("全部记录", { exact: true }).waitFor();
+  await button("回到报告开头").click();
+  await page.waitForFunction(() => document.querySelector(".report-body")?.scrollTop === 0);
+  db.publish({ ...brief, title: "后来写入的分析" });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.getByText("后来写入的分析").waitFor();
+  await page.getByText("全部记录", { exact: true }).waitFor();
+  assert.equal(await search.inputValue(), "采光");
+  const filter = page.getByLabel("搜索报告", { exact: true });
+  await filter.fill("找不到的关键词");
+  await button("清空筛选").click();
+  await filter.fill("#" + archive);
+  assert.equal(await page.locator(".report-entry").count(), 1);
+  await button("删除报告").click();
+  await button("确认删除报告").click();
+  await page.getByRole("heading", { name: "后来写入的分析" }).waitFor();
+  assert.equal(await button("报告 #" + archive).count(), 0);
+  assert.equal(db.search().metrics.total, rows.length);
+});
+
+test("a compact window opens the directory first and returns to its selected report", async () => {
+  using db = new Catalog(":memory:");
+  const title = "居住条件与地铁换乘方案".repeat(4);
+  for (let i = 1; i <= 10; i++)
+    db.publish({ title: title + i, summary: "小区" + i, caveat: "待确认", candidates: [] });
+  await using app = await desktop(db);
+  const { button, page } = app;
+  await page.setViewportSize({ width: 375, height: 760 });
+  await button("找房报告").click();
+  const search = page.getByLabel("搜索报告", { exact: true });
+  await search.fill("地铁");
+  const last = page.locator(".report-entry").last();
+  await last.click();
+  await page.getByRole("heading", { name: title + 1, exact: true }).waitFor();
+  assert.ok(await search.isHidden());
+  await button("上一份报告").click();
+  await page.getByText("小区2", { exact: true }).waitFor();
+  await button("报告列表").click();
+  await search.waitFor();
+  assert.equal(await search.inputValue(), "地铁");
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-current") === "true");
+  assert.ok(await page.locator(".report-entries").evaluate((el) => el.scrollTop > 0));
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 375);
 });

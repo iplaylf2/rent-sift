@@ -45,7 +45,7 @@ import {
 import { Details } from "./Dialogs.tsx";
 import { Change, CityArt, Overview } from "./Overview.tsx";
 import { PreferenceEditor } from "./PreferenceEditor.tsx";
-import { Reports } from "./Reports.tsx";
+import { Reports, ReportSession } from "./Reports.tsx";
 
 const tabs = {
   all: { name: "全部房源", icon: LayoutGrid },
@@ -78,6 +78,7 @@ function Select(props: {
 function App() {
   const [query, setQuery] = createSignal<Query>({});
   const [reports, setReports] = createSignal<"latest" | number>();
+  let reportSession = new ReportSession();
   const [selected, setSelected] = createSignal<SavedListing>();
   const [dialog, setDialog] = createSignal<"capture" | "preferences">();
   const [error, setError] = createSignal("");
@@ -104,6 +105,7 @@ function App() {
   async function demo(enabled: boolean) {
     try {
       await call("demo", { enabled });
+      reportSession = new ReportSession();
       setError("");
       setReports(undefined);
       setQuery({});
@@ -159,7 +161,9 @@ function App() {
               type="button"
               class={reports() ? "active" : ""}
               aria-pressed={reports() ? "true" : "false"}
-              onClick={() => setReports("latest")}
+              onClick={() => {
+                if (!reports()) setReports("latest");
+              }}
             >
               <FileText />
               找房报告
@@ -202,6 +206,7 @@ function App() {
         <Show when={reports()} keyed>
           {(current) => (
             <Reports
+              session={reportSession}
               id={typeof current === "number" ? current : undefined}
               demo={report().demo}
               refreshCatalog={reload}

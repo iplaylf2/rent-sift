@@ -53,18 +53,21 @@ export function writeBrief(
 }
 
 export function readBrief(db: DatabaseSync, id?: number): Archive {
-  const history = heading
-    .array()
-    .assert(db.prepare("SELECT id,title,created FROM brief ORDER BY id DESC").all());
+  const history = heading.array().assert(
+    db
+      .prepare(`SELECT id,title,created,size,
+      CASE WHEN capture IS NULL THEN 'analysis' ELSE 'capture' END AS kind
+      FROM brief ORDER BY id DESC`)
+      .all(),
+  );
   const current = history.find((row) => row.id === id) ?? history[0];
   if (!current) return { history, report: null };
   const {
     summary,
     caveat,
-    size,
     capture: raw,
   } = content.assert(
-    db.prepare("SELECT summary,caveat,size,capture FROM brief WHERE id=?").get(current.id),
+    db.prepare("SELECT summary,caveat,capture FROM brief WHERE id=?").get(current.id),
   );
   const items = db
     .prepare(`SELECT l.*,i.rent,i.reason,i.caution FROM brief_item i
@@ -80,7 +83,6 @@ export function readBrief(db: DatabaseSync, id?: number): Archive {
       ...current,
       summary,
       caveat,
-      size,
       capture: raw ? receipt.assert(JSON.parse(raw)) : null,
       items,
     },

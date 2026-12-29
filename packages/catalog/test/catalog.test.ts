@@ -219,7 +219,10 @@ test("reports survive upgrades and repricing, link to current favorites and hono
   );
   assert.equal(other.getPreferences()?.filters.city, "杭州");
   other.remove(second.url);
-  assert.equal(db.reports(id).report?.items.length, 1);
+  const archive = db.reports(id);
+  assert.equal(archive.report?.items.length, 1);
+  assert.equal(archive.history[0]?.kind, "analysis");
+  assert.equal(archive.history[0]?.size, 2);
   other.deleteReport(id);
   assert.equal(db.reports().report, null);
   assert.equal(db.history(first.url).length, 2);

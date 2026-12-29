@@ -29,6 +29,7 @@ export function Dialog(props: { title: string; onClose: () => void; children: El
 export function Details(props: {
   item: SavedListing;
   demo: boolean;
+  navigation?: Element;
   onClose: () => void;
   refresh: () => void;
 }) {
@@ -63,6 +64,7 @@ export function Details(props: {
 
   return (
     <Dialog title="房源详情" onClose={props.onClose}>
+      {props.navigation}
       <h3>{props.item.title}</h3>
       <p>
         {props.item.city} · {platformName(props.item.platform)} · {props.item.details}

@@ -28,11 +28,16 @@ export const capture = type({
   readMs: count,
 });
 export const receipt = capture.merge({ added: count, saved: count });
-export const heading = type({ id: count, title: "string", created: count });
+export const heading = type({
+  id: count,
+  title: "string",
+  created: count,
+  kind: "'analysis' | 'capture'",
+  size: count,
+});
 export const content = type({
   summary: "string",
   caveat: "string",
-  size: count,
   capture: "string | null",
 });
 export const annotation = type({
