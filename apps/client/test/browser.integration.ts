@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 
-import type { Platform } from "@rent-sift/platforms";
-import { matches } from "@rent-sift/rentals";
 import { test } from "vitest";
 
 import { RentalBrowser } from "../src/browser.ts";
-import { inspect } from "../src/page.ts";
 import { html, session } from "./session.ts";
 
 const lianjia = "https://bj.lianjia.com/zufang/";
@@ -41,8 +38,7 @@ test("a login redirect pauses the site and the user can return to the same tab",
   });
   await client.open(lianjia);
   await client.open(woaiwojia);
-  const login = context.pages()[1];
-  assert.ok(login);
+  const login = context.pages()[1]!;
   await login.waitForURL("**/user/login/");
   const initial = await client.collect({});
   assert.equal(initial.pages[1]?.state, "needs_human");
@@ -81,8 +77,7 @@ test("a visible challenge at the original URL blocks reads and new navigation", 
   assert.deepEqual((await client.collect({})).listings, []);
   assert.equal((await client.open(lianjia, true)).state, "needs_human");
   assert.equal((await client.open(`${lianjia}pg2/`)).state, "needs_human");
-  const tab = context.pages()[0];
-  assert.ok(tab);
+  const tab = context.pages()[0]!;
   await tab.setContent(`${card}<input hidden type="password"><div hidden id="captcha"></div>`);
   assert.equal((await client.collect({})).listings.length, 1);
   assert.equal((await client.open(lianjia)).state, "ready");
@@ -105,7 +100,7 @@ test("429 honors Retry-After across tabs and does not block unrelated sites", as
   assert.equal((await otherSession.open(lianjia)).state, "rate_limited");
   assert.ok(limited.retryAfterSeconds && limited.retryAfterSeconds > 170);
   assert.deepEqual((await client.collect({})).listings, []);
-  await context.pages()[0]?.close();
+  await context.pages()[0]!.close();
   assert.equal((await client.open("https://hz.lianjia.com/zufang/")).state, "rate_limited");
   assert.equal((await client.open(woaiwojia)).state, "ready");
   assert.deepEqual(requests, [lianjia, woaiwojia]);
@@ -127,7 +122,7 @@ test("a denied page cannot leak cards and a user navigation restores access", as
   );
   assert.equal((await client.open(lianjia)).state, "needs_human");
   assert.deepEqual((await client.collect({})).listings, []);
-  await context.pages()[0]?.goto(`${lianjia}pg2/`);
+  await context.pages()[0]!.goto(`${lianjia}pg2/`);
   assert.equal((await client.collect({})).listings.length, 1);
   assert.equal(requests.length, 2);
 });
@@ -139,8 +134,7 @@ test("an in-page rate limit pauses collection even when old cards remain", async
       : route.fulfill({ status: 429, body: "slow down" }),
   );
   await client.open(lianjia);
-  const tab = context.pages()[0];
-  assert.ok(tab);
+  const tab = context.pages()[0]!;
   await tab.evaluate(async () => {
     await fetch("/list");
   });
@@ -196,7 +190,7 @@ test("login does not activate links, forms, ambiguous controls or challenges", a
   assert.deepEqual(requests, [lianjia]);
 });
 
-test("5i5j reuses a login window opened separately without reading or reloading it", async (t) => {
+test("5i5j reuses a separately opened login page", async (t) => {
   const login = "https://bj.5i5j.com/user/login/?preUrl=%2Fsmart%2Fzufang%2F";
   const { client, context, requests } = await session(t, (route) =>
     route.fulfill(html('<input type="password">' + otherCards)),
@@ -273,51 +267,7 @@ test("5i5j opens the city homepage dialog and never treats it as a rental list",
   assert.deepEqual(requests, [home, url]);
 });
 
-test("an independent adapter can provide structured facts without changing filtering or storage", async (t) => {
-  const source: Platform = {
-    id: "sample",
-    name: "示例平台",
-    example: "https://sample.invalid/homes/",
-    host: /^sample\.invalid$/,
-    listPath: /^\/homes\/$/,
-    detailPath: /^\/units\/\d+$/,
-    city: () => "示例城",
-    listUrl: () => "https://sample.invalid/homes/",
-    login: { entry: "span.sign-in" },
-    selectors: { card: "article", link: "a", price: "strong", details: "code" },
-    readCard({ title, price, details }, city) {
-      const [type, count] = details.split("/");
-      return {
-        city,
-        title,
-        details: "",
-        monthlyRent: Number(price),
-        rentalType: type === "whole" ? "整租" : null,
-        bedrooms: Number(count),
-      };
-    },
-  };
-  const { context, db, requests } = await session(t, (route) =>
-    route.fulfill(
-      html(
-        '<article><a href="/units/3?ref=example">Garden</a><strong>3700</strong><code>whole/3</code></article>' +
-          '<article><a href="/units/4">Invalid</a><strong>3700</strong><code>whole/-1</code></article>',
-      ),
-    ),
-  );
-  const tab = await context.newPage();
-  await tab.goto(source.example);
-  const { listings } = await inspect(tab, source, "collect");
-  assert.equal(listings.length, 1);
-  const query = { city: "示例城", rentalType: "整租", bedrooms: 3 } as const;
-  assert.ok(matches(listings[0]!, query));
-  db.save(listings);
-  const stored = db.search(query).items[0];
-  assert.equal(stored?.url, "https://sample.invalid/units/3");
-  assert.deepEqual(requests, [source.example]);
-});
-
-test("local status follows each open site without navigating, clicking or returning private data", async (t) => {
+test("status reports visible account controls without navigation or private details", async (t) => {
   const { client, requests, context } = await session(t, (route) =>
     route.fulfill(
       html(

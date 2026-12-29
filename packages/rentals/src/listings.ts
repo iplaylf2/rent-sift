@@ -1,11 +1,12 @@
 import { type, type Traversal } from "arktype";
 
-const rentalTypeSchema = type("'整租' | '合租'");
+import { rentalTypes } from "./text.ts";
+
+const rentalTypeSchema = type.enumerated(...rentalTypes);
 const positiveInt = type("number.integer > 0 & number.safe");
 const text = type(/\S/).pipe(type("string.trim"));
 
 const rental = type({
-  "+": "reject",
   city: "string > 0",
   title: "string > 0",
   details: "string",
@@ -56,7 +57,7 @@ export const filters = filterFields.narrow(checkFilters);
 
 const trip = type({
   "+": "reject",
-  destination: text,
+  destination: text.configure({ message: "请填写通勤目的地或移除该项。" }),
   "priority?": positiveInt.describe("1 最重要，留空不排序"),
   "maxMinutes?": positiveInt,
   "maxTransfers?": "number.integer >= 0 & number.safe",

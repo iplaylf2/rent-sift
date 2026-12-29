@@ -35,7 +35,6 @@ export default {
     {
       name: "local-imports-stay-in-workspace",
       severity: "error",
-      // Production code stays in src. Tests and tooling may access their own workspace.
       from: { path: "^((?:apps|packages)/[^/]+/(?:src/)?)" },
       to: { dependencyTypes: ["local"], pathNot: "^$1" },
     },

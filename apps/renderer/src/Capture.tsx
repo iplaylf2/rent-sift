@@ -30,24 +30,30 @@ function criteria({ city, minRent, maxRent, keyword, rentalType, bedrooms }: Fil
     .join(" · ");
 }
 
-function describe(tabs: Tab[]) {
+function describe(site: Platform, pages: Tab[]) {
+  const tabs = pages.filter((tab) => tab.platform === site.id);
   const pending = tabs.find((tab) => tab.state !== "ready");
+  if (pending) {
+    return {
+      focus: pending,
+      pending: true,
+      caption: pending.state === "rate_limited" ? "平台限流" : "请在原站处理",
+    };
+  }
   const list = tabs.find((tab) => tab.list);
   const signedIn = tabs.some((tab) => tab.account === "signedIn");
   const signedOut = tabs.some((tab) => tab.account === "signedOut");
   const labels = [];
-  if (pending) {
-    labels.push(pending.state === "rate_limited" ? "平台限流" : "请在原站处理");
-  } else {
-    if (signedIn && !signedOut) labels.push("已登录");
-    if (list) labels.push("列表已打开");
-  }
+  if (signedIn && !signedOut) labels.push("已登录");
+  if (list) labels.push("列表已打开");
+  const city = (list ?? tabs[0])?.city;
   return {
     caption: labels.join(" · "),
-    focus: pending ?? list,
+    focus: list,
+    pending: false,
     // A list can still show its old login link after signing in on the city homepage.
-    login: !pending && tabs.every((tab) => tab.account === "signedOut") ? tabs[0] : undefined,
-    pending: !!pending,
+    loginUrl:
+      city && tabs.every((tab) => tab.account === "signedOut") ? site.listUrl(city) : undefined,
   };
 }
 
@@ -60,13 +66,14 @@ function PlatformRow(props: {
   focus: (tab: Tab) => void;
 }) {
   const site = props.site;
-  const state = createMemo(() => describe(props.tabs.filter((tab) => tab.platform === site.id)));
-  const city = () => state().focus?.city ?? props.city ?? site.city(new URL(site.example));
-  const target = () => (props.city ? site.listUrl(props.city) : site.example);
-  const loginUrl = () => {
-    const tab = state().login;
-    return tab ? site.listUrl(tab.city ?? city()) : undefined;
-  };
+  const state = createMemo(() => describe(site, props.tabs));
+  const example = new URL(site.example);
+  const target = createMemo(() => {
+    if (!props.city) return example;
+    const url = site.listUrl(props.city);
+    return url ? new URL(url) : undefined;
+  });
+  const city = () => state().focus?.city ?? props.city ?? site.city(example);
   return (
     <section class="source-option" aria-label={site.name}>
       <div>
@@ -75,10 +82,10 @@ function PlatformRow(props: {
           {site.name} · {city()}
         </strong>
         <small class={state().pending ? "attention" : ""}>
-          {state().caption || URL.parse(target() ?? "")?.hostname || "请使用列表网址"}
+          {state().caption || target()?.hostname || "请使用列表网址"}
         </small>
       </div>
-      <Show when={loginUrl()}>
+      <Show when={state().loginUrl}>
         {(url) => (
           <button
             type="button"
@@ -96,7 +103,7 @@ function PlatformRow(props: {
           <button
             type="button"
             disabled={props.busy || !target()}
-            onClick={() => props.open(target()!)}
+            onClick={() => props.open(target()!.href)}
           >
             打开列表
             <ArrowUpRight />
@@ -128,7 +135,6 @@ export function Capture(props: {
   onClose: () => void;
   refresh: () => void;
 }) {
-  const [url, setUrl] = createSignal("");
   const [progress, setProgress] = createSignal("");
   const busy = () => !!progress();
   const [apply, setApply] = createSignal(true);
@@ -218,9 +224,7 @@ export function Capture(props: {
                   <Globe />
                   <div>
                     <strong>平台浏览器已在其他窗口打开</strong>
-                    <p>
-                      你可以在原窗口继续浏览。要在这里采集，请先关闭原来的平台浏览器窗口，再点「刷新状态」。已保存的登录资料会保留。
-                    </p>
+                    <p>请先在原窗口结束浏览，再点「刷新状态」。</p>
                   </div>
                 </section>
               }
@@ -248,18 +252,11 @@ export function Capture(props: {
                   class="entry"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    open(url().trim());
+                    open(e.currentTarget.querySelector("input")!.value);
                   }}
                 >
-                  <input
-                    type="url"
-                    aria-label="列表网址"
-                    value={url()}
-                    onInput={(e) => setUrl(e.currentTarget.value)}
-                    required
-                    placeholder="粘贴租房列表网址"
-                  />
-                  <button disabled={busy() || !url().trim()} type="submit">
+                  <input type="url" aria-label="列表网址" required placeholder="粘贴租房列表网址" />
+                  <button disabled={busy()} type="submit">
                     打开网址
                   </button>
                 </form>
@@ -310,7 +307,7 @@ export function Capture(props: {
               </Show>
               <p class="capture-hint">
                 {lists()
-                  ? `将保存本窗口已打开的 ${lists()} 个列表中的房源。`
+                  ? `将从当前 ${lists()} 个列表保存房源。`
                   : "在原站筛选房源，回到这里再保存。"}
               </p>
             </Show>
@@ -354,9 +351,7 @@ export function Capture(props: {
           </div>
           {confirm() && status()?.mode === "saved" && (
             <div class="clear-profile">
-              <p>
-                浏览器保留了本机网站资料。清除后，所有平台的登录状态和浏览记录将被移除，房源和偏好会保留。
-              </p>
+              <p>清除后，所有平台的登录状态和浏览记录将被移除，房源和偏好会保留。</p>
               <button type="button" onClick={() => setConfirm(false)}>
                 取消
               </button>

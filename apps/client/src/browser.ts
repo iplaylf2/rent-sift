@@ -10,7 +10,7 @@ import { type Filters, type Listing, listingsByUrl, matches } from "@rent-sift/r
 import type { BrowserContext, Page } from "patchright";
 
 import type { BrowserStatus, PageReport } from "./commands.ts";
-import { handoff, inspect } from "./page.ts";
+import { handoff, inspect, type PageAction, waitForVisible } from "./page.ts";
 import { browserProfile } from "./profile.ts";
 
 const navigationInterval = 5_000;
@@ -39,8 +39,7 @@ export class RentalBrowser {
     this.#profile = profile;
   }
 
-  #site(page: Page) {
-    const url = new URL(page.url());
+  #site(page: Page, url = new URL(page.url())) {
     return (
       platformFor(url) ??
       platformForLogin(url) ??
@@ -71,7 +70,6 @@ export class RentalBrowser {
           try {
             this.#catalog().pause(site.id, until);
           } catch (error) {
-            // Keep this session paused even if a shared write failed.
             this.#backoff.set(site.id, Math.max(this.#backoff.get(site.id) ?? 0, until));
             console.error("共享平台冷却时间写入失败", error);
           }
@@ -98,11 +96,7 @@ export class RentalBrowser {
     };
   }
 
-  async #inspect(
-    page: Page,
-    site: Platform,
-    action: "open" | "login" | "status" | "collect",
-  ): Promise<{ report: PageReport; listings: Listing[] }> {
+  async #inspect(page: Page, site: Platform, action: PageAction) {
     const stop = this.#limit(site.id) ?? (this.#denied.has(page) ? handoff(site.id) : undefined);
     if (stop) return { report: stop, listings: [] };
     const result = await inspect(page, site, action);
@@ -139,9 +133,8 @@ export class RentalBrowser {
       }
       for (const tab of tabs) {
         const current = new URL(tab.url());
-        const home = matchesLoginHome(site, current);
-        if (this.#site(tab) !== site) continue;
-        const same = home
+        if (this.#site(tab, current) !== site) continue;
+        const same = matchesLoginHome(site, current)
           ? login && current.origin === target.origin
           : this.#requested.get(tab)?.url === target.href || current.href === target.href;
         const { report } = await this.#inspect(tab, site, same ? action : "open");
@@ -185,12 +178,7 @@ export class RentalBrowser {
         );
       }
       if (login && page.url() === target.href && !this.#denied.has(page)) {
-        // The site's header may be rendered after DOMContentLoaded. Never repeat the click.
-        await page
-          .locator(site.login.entry)
-          .first()
-          .waitFor({ state: "visible", timeout: 3000 })
-          .catch(() => {});
+        await waitForVisible(page.locator(site.login.entry), 3000);
       }
       return (await this.#inspect(page, site, action)).report;
     } finally {
@@ -203,9 +191,9 @@ export class RentalBrowser {
     if (!context) return { mode: this.#profile.status(), tabs: [] };
     const tabs: BrowserStatus["tabs"] = [];
     for (const page of context.pages()) {
-      const site = this.#site(page);
-      if (!site) continue;
       const url = new URL(page.url());
+      const site = this.#site(page, url);
+      if (!site) continue;
       const { report } = await this.#inspect(page, site, "status");
       if (page.isClosed() || page.url() !== url.href) continue;
       const list = platformFor(url) === site;
@@ -229,8 +217,9 @@ export class RentalBrowser {
     const pages = [];
     const items: Listing[] = [];
     for (const page of context?.pages() ?? []) {
-      const site = this.#site(page);
-      if (!site || matchesLoginHome(site, new URL(page.url()))) continue;
+      const url = new URL(page.url());
+      const site = this.#site(page, url);
+      if (!site || matchesLoginHome(site, url)) continue;
       const result = await this.#inspect(page, site, "collect");
       pages.push({ ...result.report, count: result.listings.length });
       items.push(...result.listings);

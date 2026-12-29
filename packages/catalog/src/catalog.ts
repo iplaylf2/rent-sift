@@ -5,7 +5,6 @@ import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 
 import { type Listing, listingsByUrl, type Preferences, preferences } from "@rent-sift/rentals";
-import { bedroomCount, rentalType } from "@rent-sift/rentals/text";
 
 import * as rows from "./report.ts";
 
@@ -22,6 +21,7 @@ export function dataDirectory() {
 
 type Search = typeof rows.search.infer;
 
+const schemaVersion = 3;
 const schema = `
   CREATE TABLE access (
     platform TEXT PRIMARY KEY,
@@ -33,7 +33,9 @@ const schema = `
     title TEXT NOT NULL, details TEXT NOT NULL,
     monthlyRent REAL CHECK (monthlyRent > 0),
     firstSeen INTEGER NOT NULL, lastSeen INTEGER NOT NULL,
-    starred INTEGER NOT NULL DEFAULT 0 CHECK (starred IN (0, 1))
+    starred INTEGER NOT NULL DEFAULT 0 CHECK (starred IN (0, 1)),
+    rentalType TEXT CHECK (rentalType IN ('整租', '合租')),
+    bedrooms INTEGER CHECK (bedrooms > 0)
   ) STRICT;
   CREATE INDEX recent ON listing(lastSeen DESC, url);
   CREATE TABLE price (
@@ -51,19 +53,10 @@ const schema = `
   CREATE VIEW current_listing AS
     SELECT listing.*, (SELECT rent FROM price WHERE url = listing.url AND rent IS NOT NULL
       ORDER BY id DESC LIMIT 1 OFFSET 1) AS previousRent FROM listing;
-`;
-
-const preferencesSchema = `
   CREATE TABLE preferences (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     data TEXT NOT NULL CHECK (json_valid(data))
   ) STRICT;
-`;
-
-const schemaVersion = 3;
-const layoutSchema = `
-  ALTER TABLE listing ADD COLUMN rentalType TEXT CHECK (rentalType IN ('整租', '合租'));
-  ALTER TABLE listing ADD COLUMN bedrooms INTEGER CHECK (bedrooms > 0);
   PRAGMA user_version = ${schemaVersion};
 `;
 
@@ -88,7 +81,6 @@ export class Catalog {
     }
     this.#db = new DatabaseSync(memory ? ":memory:" : path, {
       timeout,
-      enableForeignKeyConstraints: true,
       readOnly: readOnly && !memory,
     });
     try {
@@ -100,40 +92,25 @@ export class Catalog {
     }
   }
 
-  #version() {
-    const version = Number(this.#db.prepare("PRAGMA user_version").get()?.user_version);
-    if (version < 0 || version > schemaVersion)
+  #initialized() {
+    const version = this.#db.prepare("PRAGMA user_version").get()!.user_version;
+    if (version === 0) return false;
+    if (version !== schemaVersion)
       throw new Error("房源库版本不匹配，请使用相应版本的 Rent Sift。");
-    return version;
-  }
-
-  #legacyLayout() {
-    this.#db.function("rental_type", { deterministic: true }, (text) => rentalType(String(text)));
-    this.#db.function("bedrooms", { deterministic: true }, (text) => bedroomCount(String(text)));
+    return true;
   }
 
   #initialize(readOnly: boolean) {
     const deadline = performance.now() + timeout;
     // SQLite can skip the busy handler when two processes initialize WAL together.
-    while (true) {
-      const current = this.#version();
-      if (current === schemaVersion) return;
-      if (readOnly && current !== 0) return this.#legacyLayout();
+    while (!this.#initialized()) {
       if (!readOnly) {
         try {
           this.#db.exec("PRAGMA journal_mode=WAL");
-          return this.#transaction("BEGIN IMMEDIATE", () => {
-            const version = this.#version();
-            if (version === schemaVersion) return;
-            if (version === 0) this.#db.exec(schema);
-            if (version < 2) this.#db.exec(preferencesSchema);
-            this.#db.exec(layoutSchema);
-            if (version !== 0) {
-              this.#legacyLayout();
-              this.#db.exec(`UPDATE listing SET rentalType=rental_type(title || ' ' || details),
-                bedrooms=bedrooms(title || ' ' || details)`);
-            }
+          this.#transaction("BEGIN IMMEDIATE", () => {
+            if (!this.#initialized()) this.#db.exec(schema);
           });
+          return;
         } catch (error) {
           if (!(error instanceof Error && "errcode" in error && error.errcode === sqliteBusy))
             throw error;
@@ -157,7 +134,6 @@ export class Catalog {
   }
 
   getPreferences(): Preferences | null {
-    if (this.#version() === 1) return null;
     const row = this.#db.prepare("SELECT data FROM preferences WHERE id = 1").get();
     return row ? preferences.assert(JSON.parse(String(row.data))) : null;
   }
@@ -275,12 +251,7 @@ export class Catalog {
     }
     if (query.starred) conditions.push("starred = 1");
     if (query.reduced) conditions.push("monthlyRent < previousRent");
-    const source =
-      this.#version() === schemaVersion
-        ? "current_listing"
-        : `(SELECT *, rental_type(title || ' ' || details) AS rentalType,
-           bedrooms(title || ' ' || details) AS bedrooms FROM current_listing)`;
-    const from = `FROM ${source} ${conditions.length ? `WHERE ${conditions.join(" AND ")}` : ""}`;
+    const from = `FROM current_listing${conditions.length ? ` WHERE ${conditions.join(" AND ")}` : ""}`;
     const metrics = rows.metrics.assert(
       this.#db
         .prepare(`SELECT count(*) total, count(DISTINCT city) cityCount, count(monthlyRent) priced,
@@ -318,7 +289,6 @@ export class Catalog {
   }
 
   search(query: Search = {}): rows.Report {
-    // Keep the chart, counts and current page on the same snapshot while MCP writes.
     return this.#transaction("BEGIN", () => {
       const { from, values, stats } = this.#summary(query);
       const pageCount = Math.max(1, Math.ceil(stats.metrics.total / pageSize));

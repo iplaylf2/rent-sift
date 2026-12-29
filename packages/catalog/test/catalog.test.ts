@@ -23,7 +23,7 @@ function listing(id: number, monthlyRent: number | null): Listing {
   };
 }
 
-test("connections share a durable catalog, preserve stars and record price transitions only", () => {
+test("stars persist and history tracks price changes in order", () => {
   using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-"));
   const path = join(dir.path, "catalog.sqlite3");
   const record = listing(1, 3600);
@@ -55,51 +55,20 @@ test("connections share a durable catalog, preserve stars and record price trans
   assert.equal(reopened.search().metrics.total, 0);
 });
 
-test.each([1, 2])("upgrading schema %i preserves history, preferences and cooldowns", (version) => {
+test("opening an incompatible catalog leaves it untouched", () => {
   using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-"));
   const path = join(dir.path, "catalog.sqlite3");
-  const filters = { city: "杭州", rentalType: "整租", bedrooms: 2 } as const;
-  const rows: Listing[] = [
-    { ...listing(1, 2300), bedrooms: 2, details: "两室一厅" },
-    { ...listing(2, 3400), bedrooms: 2, details: "2 居室", platform: "another" },
-    { ...listing(3, 3200), bedrooms: 2, rentalType: "合租", details: "2室1厅", title: "合租" },
-    listing(4, 2800),
-  ];
-  {
-    using db = new Catalog(path);
-    db.save(rows);
-    if (version === 2) db.setPreferences({ filters });
-    db.pause("alpha", 42000);
-  }
-  {
-    using legacy = new DatabaseSync(path);
-    legacy.exec(
-      "ALTER TABLE listing DROP COLUMN rentalType; ALTER TABLE listing DROP COLUMN bedrooms",
-    );
-    if (version === 1) legacy.exec("DROP TABLE preferences");
-    legacy.exec(`PRAGMA user_version = ${version}`);
-  }
-  using reader = new Catalog(path, { readOnly: true });
-  assert.deepEqual(reader.getPreferences(), version === 1 ? null : { filters });
-  assert.equal(reader.search(filters).metrics.total, 2);
-  {
-    using writer = new Catalog(path);
-    if (version === 1) writer.setPreferences({ filters });
-  }
-  assert.deepEqual(reader.getPreferences(), { filters });
-  assert.equal(reader.blockedUntil("alpha"), 42000);
-  assert.equal(reader.history(rows[0]!.url).length, 1);
-  assert.deepEqual(
-    reader.search(filters).items.map((row) => row.url),
-    [rows[0]!.url, rows[1]!.url],
-  );
+  using db = new DatabaseSync(path);
+  db.exec("PRAGMA user_version = 2");
+  assert.throws(() => new Catalog(path), /版本不匹配/);
+  assert.equal(db.prepare("PRAGMA user_version").get()!.user_version, 2);
 });
 
-test("aggregates share filter scope, exclude unknown prices and treat search text literally", () => {
+test("filtered summaries exclude unknown rents from price statistics", () => {
   using db = new Catalog(":memory:");
   db.save([
     listing(1, 3800),
-    listing(2, 3200),
+    { ...listing(2, 3200), title: "西苑", rentalType: "合租", bedrooms: 2 },
     listing(3, null),
     {
       ...listing(4, 9200),
@@ -126,6 +95,7 @@ test("aggregates share filter scope, exclude unknown prices and treat search tex
   );
   assert.equal(report.sources[0]?.median, 3500);
   assert.equal(db.search({ platform: "alpha", maxRent: 3200 }).metrics.total, 1);
+  assert.equal(db.search({ rentalType: "合租", bedrooms: 2 }).items[0]?.monthlyRent, 3200);
   assert.equal(db.search({ keyword: "%' OR 1=1 --" }).metrics.total, 0);
   assert.equal(db.search({ minRent: 10000 }).metrics.median, null);
 });

@@ -11,7 +11,7 @@ import { RentalBrowser } from "./browser.ts";
 const handoff = "登录、验证或限流时保留窗口，等用户确认，禁止自动重试。";
 const empty = type({ "+": "reject" });
 const preferenceOption = type.boolean
-  .describe("沿用已存条件，本次同名参数优先。缺失指定信息的房源不匹配。")
+  .describe("沿用已存条件，本次参数优先。排除缺少指定信息的房源。")
   .default(true);
 const localRead = { readOnlyHint: true, openWorldHint: false };
 
@@ -53,7 +53,7 @@ serveStdio(() => {
   server.registerTool(
     "set_preferences",
     {
-      description: "按用户要求完整替换偏好。先读取并保留未改项，传 null 清空。勿存登录信息。",
+      description: "按用户要求替换偏好，先读取并保留未改项。传 null 清空。勿存登录信息。",
       inputSchema: type({ "+": "reject", preferences: preferencesSchema.or("null") }),
       annotations: { openWorldHint: false, idempotentHint: true },
     },
@@ -66,7 +66,7 @@ serveStdio(() => {
   server.registerTool(
     "list_platforms",
     {
-      description: "列出租房入口。沿用已存城市，未选城市时仅给示例。网址为空时请用户提供。",
+      description: "列出租房入口，默认沿用已存城市。无城市时仅给示例，网址为空时请用户提供。",
       inputSchema: filterFields.pick("city"),
       annotations: localRead,
     },
@@ -84,11 +84,11 @@ serveStdio(() => {
   server.registerTool(
     "open_rentals",
     {
-      description: `按需逐个打开租房列表或平台登录页。与桌面端共用本机登录资料，同时只能在一个会话中浏览。${handoff}`,
+      description: `逐个打开租房列表。与桌面端共用登录资料，同一时间仅限一个会话浏览。${handoff}`,
       inputSchema: type({
         "+": "reject",
         url: type("string.url").describe("租房列表的 HTTPS 地址"),
-        login: type.boolean.describe("用户要求登录时，打开原站的登录弹窗或登录页").default(false),
+        login: type.boolean.describe("仅在用户要求时打开原站登录入口").default(false),
       }),
     },
     async ({ url, login }) => result(await browser.open(url, login)),
@@ -130,7 +130,7 @@ serveStdio(() => {
   server.registerTool(
     "close_browser",
     {
-      description: "用户结束浏览后关闭窗口，保留本机登录资料。验证时保留窗口。",
+      description: "仅在用户结束浏览时关闭窗口，保留登录资料。验证或限流时勿关闭。",
       inputSchema: empty,
     },
     async () => {

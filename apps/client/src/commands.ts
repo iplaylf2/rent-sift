@@ -17,6 +17,7 @@ export type BrowserStatus = {
 
 const byUrl = type({ "+": "reject", url: "string.url" });
 const saved = preferences.or("null");
+const empty = type({ "+": "reject" });
 const params = {
   search,
   star: byUrl.merge({ "+": "reject", starred: "boolean" }),
@@ -24,10 +25,10 @@ const params = {
   remove: byUrl,
   demo: type({ "+": "reject", enabled: "boolean" }),
   setPreferences: type({ "+": "reject", value: saved, expected: saved }),
-  browserStatus: type({ "+": "reject" }),
+  browserStatus: empty,
   focus: type({ "+": "reject", id: "number.integer > 0 & number.safe" }),
-  clearLogin: type({ "+": "reject" }),
-  close: type({ "+": "reject" }),
+  clearLogin: empty,
+  close: empty,
   open: byUrl.merge({ "+": "reject", "login?": "boolean" }),
   collect: filters,
 };

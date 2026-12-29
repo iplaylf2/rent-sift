@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import type { Catalog } from "@rent-sift/catalog";
 import { TraversalError } from "arktype";
+import { isCustomIssue } from "arktype/schema";
 import { chromium } from "patchright";
 
 import { RentalBrowser } from "./browser.ts";
@@ -33,8 +34,9 @@ export async function openDesktop(
   const page = context.pages()[0] ?? (await context.newPage());
   let demo: Catalog | undefined;
   const catalog = () => demo ?? db;
-  function requireLocal() {
+  function local() {
     if (demo) throw new Error("请先退出示例");
+    return { db, browser };
   }
   const run = dispatcher({
     search: (query) => ({
@@ -57,36 +59,25 @@ export async function openDesktop(
       return null;
     },
     setPreferences: ({ value, expected }) => {
-      requireLocal();
-      db.setPreferences(value, expected);
+      local().db.setPreferences(value, expected);
       return null;
     },
-    browserStatus: () => {
-      requireLocal();
-      return browser.status();
-    },
+    browserStatus: () => local().browser.status(),
     focus: async ({ id }) => {
-      requireLocal();
-      await browser.focus(id);
+      await local().browser.focus(id);
       return null;
     },
     clearLogin: async () => {
-      requireLocal();
-      await browser.clearLogin();
+      await local().browser.clearLogin();
       return null;
     },
     close: async () => {
-      requireLocal();
-      await browser.close();
+      await local().browser.close();
       return null;
     },
-    open: ({ url, login }) => {
-      requireLocal();
-      return browser.open(url, login);
-    },
+    open: ({ url, login }) => local().browser.open(url, login),
     collect: async (filters) => {
-      requireLocal();
-      const { pages, saved } = await browser.collect(filters, true);
+      const { pages, saved } = await local().browser.collect(filters, true);
       return { pages, saved };
     },
   });
@@ -134,7 +125,7 @@ export async function openDesktop(
     } catch (error) {
       const message =
         error instanceof TraversalError
-          ? "请输入有效的列表地址或筛选条件。"
+          ? (error.arkErrors.issues.find(isCustomIssue)?.message ?? "请检查列表网址或筛选条件。")
           : error instanceof Error
             ? error.message
             : "操作失败。";

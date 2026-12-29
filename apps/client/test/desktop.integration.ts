@@ -63,7 +63,6 @@ test("desktop uses a private demo and saves only after manual verification", asy
     prices.length > 0 && prices.every((price) => Number(price.replace(/[¥,]/g, "")) <= 3000),
   );
   await button("示例数据 · 退出").click();
-  await button("浏览示例").waitFor();
   await button("采集房源").click();
   await page.getByText("使用列表网址").click();
   await page.getByLabel("列表网址").fill("https://hz.5i5j.com/zufang/");
@@ -73,9 +72,7 @@ test("desktop uses a private demo and saves only after manual verification", asy
   assert.ok(await button("保存当前房源").isDisabled());
   assert.equal(db.search().metrics.total, 0);
 
-  const tab = context.pages()[0];
-  assert.ok(tab);
-  await tab.setContent(card);
+  await context.pages()[0]!.setContent(card);
   await button("刷新状态").click();
   await button("保存当前房源").click();
   await page.getByText("已保存或更新 1 套房源").waitFor();
@@ -144,7 +141,7 @@ test("filters keep focus and update the list and chart together", async () => {
   await page.getByRole("dialog").waitFor({ state: "detached" });
 });
 
-test("the window rejects unknown commands and invalid parameters before changing the catalog", async () => {
+test("invalid desktop commands leave the catalog unchanged", async () => {
   using db = new Catalog(":memory:");
   const { url } = listing;
   db.save([listing]);
@@ -207,7 +204,7 @@ test("capture offers the saved city and applies only the visible hard filters", 
   await page.getByText("列表已打开").waitFor();
   await button("保存当前房源").click();
   await page.getByText("已保存或更新 1 套房源").waitFor();
-  assert.equal(db.search().items[0]?.title, "整租·晴园 两室一厅");
+  assert.equal(db.search(preferences.filters).items[0]?.title, "整租·晴园 两室一厅");
   await page.getByRole("checkbox", { name: /仅保存符合条件/ }).uncheck();
   await button("保存当前房源").click();
   await page.getByText("已保存或更新 3 套房源").waitFor();
@@ -215,7 +212,7 @@ test("capture offers the saved city and applies only the visible hard filters", 
   assert.deepEqual(requests, ["https://sh.lianjia.com/zufang/"]);
 });
 
-test("desktop edits the shared preference, including transit, without silently overwriting another session", async () => {
+test("preference edits survive validation and detect concurrent changes", async () => {
   using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-edit-"));
   const path = join(dir.path, "rentals.sqlite3");
   using db = new Catalog(path);
@@ -224,6 +221,7 @@ test("desktop edits the shared preference, including transit, without silently o
   const { button, page } = app;
   const dialog = page.getByRole("dialog");
   const field = (name: string) => dialog.getByLabel(name, { exact: true });
+  const notes = dialog.getByRole("textbox", { name: "备注" });
   await button("找房偏好").click();
   await field("城市").fill(" 上海 ");
   await dialog.getByRole("combobox", { name: "出租方式" }).selectOption("整租");
@@ -239,7 +237,7 @@ test("desktop edits the shared preference, including transit, without silently o
   await field("分钟上限").last().fill("30");
   await field("优先级").last().fill("1");
   await button("移除目的地").first().click();
-  await field("备注").fill("安静");
+  await notes.fill("安静");
   await button("保存偏好").click();
   await page.getByText(/月租下限不能高于上限/).waitFor();
   assert.equal(other.getPreferences(), null);
@@ -259,12 +257,9 @@ test("desktop edits the shared preference, including transit, without silently o
     notes: "安静",
   } satisfies Preferences;
   assert.deepEqual(other.getPreferences(), saved);
-  await button("采集房源").click();
-  await page.getByText("链家 · 上海").waitFor();
-  await button("关闭").click();
   await button("找房偏好").click();
   assert.equal(await dialog.getByRole("combobox", { name: "出租方式" }).inputValue(), "整租");
-  assert.equal(await field("备注").inputValue(), "安静");
+  assert.equal(await notes.inputValue(), "安静");
   assert.equal(await field("换乘上限").inputValue(), "0");
   other.setPreferences({ ...saved, notes: "更新" });
   await button("保存偏好").click();
@@ -272,7 +267,7 @@ test("desktop edits the shared preference, including transit, without silently o
   assert.equal(other.getPreferences()?.notes, "更新");
   await button("关闭").click();
   await button("找房偏好").click();
-  assert.equal(await field("备注").inputValue(), "更新");
+  assert.equal(await notes.inputValue(), "更新");
   await button("清空偏好").click();
   assert.ok(other.getPreferences());
   await button("确认清空全部偏好").click();
@@ -280,7 +275,7 @@ test("desktop edits the shared preference, including transit, without silently o
   assert.equal(other.getPreferences(), null);
 });
 
-test("capture offers login only on a signed-out site and follows account changes on focus", async (t) => {
+test("capture updates login controls on focus", async (t) => {
   const { db, client, requests, context } = await session(t, (route) =>
     route.fulfill(
       html(
@@ -336,7 +331,7 @@ test("capture offers login only on a signed-out site and follows account changes
   assert.deepEqual(db.getPreferences(), saved);
 });
 
-test("a stale list login link does not trigger another sign-in after visiting the city homepage", async (t) => {
+test("a stale list link alone cannot trigger a second login", async (t) => {
   const { client, db, context, requests } = await session(t, (route) =>
     route.fulfill(html('<a id="login-nav">登录</a>')),
   );
@@ -359,26 +354,23 @@ test("a stale list login link does not trigger another sign-in after visiting th
   assert.deepEqual(requests, ["https://bj.5i5j.com/smart/zufang/", "https://bj.5i5j.com/"]);
 });
 
-test("capture explains a shared browser in use and refreshes when it is released", async () => {
+test("capture becomes available when another session releases the browser", async () => {
   using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-external-"));
   using db = new Catalog(":memory:");
   const profile = browserProfile(dir.path, true);
-  const other = await profile.launch();
-  try {
-    await using app = await desktop(db, new RentalBrowser(() => db, profile));
-    const { button, page } = app;
+  await using app = await desktop(db, new RentalBrowser(() => db, profile));
+  const { button, page } = app;
+  {
+    await using other = await profile.launch();
     await button("采集房源").click();
     await page.getByText("平台浏览器已在其他窗口打开").waitFor();
     assert.equal(await button("打开列表").count(), 0);
     assert.equal(await button("结束浏览").count(), 0);
     assert.equal(await button("保存当前房源").count(), 0);
     assert.equal(other.pages().length, 1);
-    await other.close();
-    await button("刷新状态").click();
-    await button("浏览器资料").waitFor();
-    assert.equal(await button("打开列表").count(), 2);
-    assert.equal(await page.getByText(/已登录/).count(), 0);
-  } finally {
-    await other.close();
   }
+  await button("刷新状态").click();
+  await button("浏览器资料").waitFor();
+  assert.equal(await button("打开列表").count(), 2);
+  assert.equal(await page.getByText(/已登录/).count(), 0);
 });

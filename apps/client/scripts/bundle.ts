@@ -114,7 +114,7 @@ for (const file of readdirSync(stage, { recursive: true, encoding: "utf8" })) {
     "安装包包含本机配置、数据库或浏览器数据",
   );
 }
-// Keep the build account out of tar headers. Windows uses ZIP.
+// Keep the build account out of tar headers.
 const create = windows ? ["-acf"] : ["--numeric-owner", "-czf"];
 if (!windows && execFileSync("tar", ["--version"], { encoding: "utf8" }).includes("GNU tar")) {
   create.unshift("--owner=0", "--group=0");

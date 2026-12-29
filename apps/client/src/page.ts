@@ -1,29 +1,40 @@
 import { matchesLoginHome, type Platform } from "@rent-sift/platforms";
 import { listingReader } from "@rent-sift/platforms/listings";
 import type { Listing } from "@rent-sift/rentals";
-import type { Page } from "patchright";
+import { errors, type Locator, type Page } from "patchright";
 
 import type { PageReport } from "./commands.ts";
 
-export function handoff(platform: string): PageReport {
-  return {
-    platform,
-    state: "needs_human",
-    message: "请在原窗口完成登录或验证，完成后确认。",
-  };
+export type PageAction = "open" | "login" | "status" | "collect";
+
+export function handoff(
+  platform: string,
+  message = "请在原窗口完成登录或验证后确认。",
+): PageReport {
+  return { platform, state: "needs_human", message };
+}
+
+export async function waitForVisible(locator: Locator, timeout: number) {
+  try {
+    await locator.filter({ visible: true }).first().waitFor({ timeout });
+    return true;
+  } catch (error) {
+    if (error instanceof errors.TimeoutError || locator.page().isClosed()) return false;
+    throw error;
+  }
 }
 
 // Check the page and read its cards in the same document, including for same-URL overlays.
 export async function inspect(
   page: Page,
   site: Platform,
-  action: "open" | "login" | "status" | "collect",
+  action: PageAction,
 ): Promise<{ report: PageReport; listings: Listing[] }> {
   const url = new URL(page.url());
   const platform = site.id;
+  const pause = (message?: string) => ({ report: handoff(platform, message), listings: [] });
   const read = listingReader(site, url);
-  if (!read && (action === "collect" || !matchesLoginHome(site, url)))
-    return { report: handoff(platform), listings: [] };
+  if (!read && (action === "collect" || !matchesLoginHome(site, url))) return pause();
 
   const snapshot = await page
     .evaluate(
@@ -68,8 +79,10 @@ export async function inspect(
           return null;
         }
 
+        function isLogin(node: HTMLElement) {
+          return !node.closest(selectors.card) && /^登\s*录$/.test(node.innerText.trim());
+        }
         if (intent === "status") {
-          // Only report visible controls. A public list or saved browser profile proves no identity.
           const signOut = Array.from(
             document.querySelectorAll<HTMLElement>(
               'header a, header button, nav a, nav button, .typeShowUser a, a[href^="/reglogin/logout"]',
@@ -80,22 +93,20 @@ export async function inspect(
               /^(退出登录|退出账号|安全退出)$/.test(visibleText(node).trim()),
           );
           const signIn = Array.from(document.querySelectorAll<HTMLElement>(entry)).some(
-            (node) => !node.closest(selectors.card) && /^登\s*录$/.test(visibleText(node).trim()),
+            (node) => visible(node) && isLogin(node),
           );
           if (signIn !== signOut) return signIn ? "signedOut" : "signedIn";
-          return [];
+          return "ready";
         }
         if (intent === "login") {
-          const controls = Array.from(document.querySelectorAll<HTMLElement>(entry)).filter(
-            visible,
-          );
-          const control = controls[0];
+          const [control, duplicate] = Array.from(
+            document.querySelectorAll<HTMLElement>(entry),
+          ).filter(visible);
           if (
-            controls.length !== 1 ||
             !control ||
-            !/^登\s*录$/.test(control.innerText.trim()) ||
-            control.closest('form, [form], a, dialog, [role="dialog"], [aria-modal="true"]') ||
-            control.closest(selectors.card)
+            duplicate ||
+            !isLogin(control) ||
+            control.closest('form, [form], a, dialog, [role="dialog"], [aria-modal="true"]')
           )
             return "manual";
           control.scrollIntoView({ behavior: "instant", block: "nearest", inline: "nearest" });
@@ -110,7 +121,7 @@ export async function inspect(
           control.click();
           return "clicked";
         }
-        if (intent === "open") return [];
+        if (intent === "open") return "ready";
         return Array.from(document.querySelectorAll<HTMLElement>(selectors.card))
           .filter(visible)
           .map((card) => {
@@ -145,62 +156,30 @@ export async function inspect(
       report: { platform, state: "unavailable", message: "列表窗口已关闭。" },
       listings: [],
     };
-  if (!snapshot || page.url() !== url.href) return { report: handoff(platform), listings: [] };
-  if (snapshot === "signedIn" || snapshot === "signedOut") {
-    return {
-      report: {
-        platform,
-        state: "ready",
-        account: snapshot,
-        message: read ? "已打开列表。" : "已打开平台首页。",
-      },
-      listings: [],
-    };
-  }
-  if (typeof snapshot === "string") {
-    if (snapshot === "clipped") {
-      return {
-        report: {
-          ...handoff(platform),
-          message: "登录入口在窗口外，请拉宽原窗口后手动点击「登录」。",
-        },
-        listings: [],
-      };
-    }
+  if (!snapshot || page.url() !== url.href) return pause();
+  if (snapshot === "clipped") return pause("请拉宽原窗口后手动点击「登录」。");
+  if (snapshot === "clicked" || snapshot === "manual") {
     const opened =
       snapshot === "clicked" &&
-      (await page
-        .getByText(/^(扫码登录|短信登录|密码登录)$/)
-        .filter({ visible: true })
-        .first()
-        .waitFor({ state: "visible", timeout: 4000 })
-        .then(
-          () => true,
-          () => false,
-        ));
-    const message = opened
-      ? "已打开登录弹窗。请在原站完成登录后确认。"
-      : "未检测到登录弹窗，请在原窗口检查是否已登录。";
-    return { report: { platform, state: "needs_human", message }, listings: [] };
+      (await waitForVisible(page.getByText(/^(扫码登录|短信登录|密码登录)$/), 4000));
+    return pause(
+      opened
+        ? "已打开登录弹窗。请在原站完成登录后确认。"
+        : "未检测到登录弹窗，请在原窗口检查是否已登录。",
+    );
   }
-  const collect = action === "collect";
-  const listings = read ? snapshot.map(read).filter((item) => item !== undefined) : [];
-  if (collect && !listings.length) {
-    return {
-      report: {
-        platform,
-        state: "unrecognized",
-        message: "未识别到房源，请手动检查列表。",
-      },
-      listings,
-    };
-  }
-  return {
-    report: {
+  if (typeof snapshot === "string") {
+    const report: PageReport = {
       platform,
       state: "ready",
-      message: collect ? "已读取" : read ? "已打开列表。" : "已打开平台首页。",
-    },
-    listings,
-  };
+      message: read ? "已打开列表。" : "已打开平台首页。",
+    };
+    if (snapshot !== "ready") report.account = snapshot;
+    return { report, listings: [] };
+  }
+  const listings = snapshot.map(read!).filter((item) => item !== undefined);
+  const report: PageReport = listings.length
+    ? { platform, state: "ready", message: "已读取" }
+    : { platform, state: "unrecognized", message: "未识别到房源，请检查列表。" };
+  return { report, listings };
 }

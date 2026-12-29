@@ -1,8 +1,8 @@
+export const rentalTypes = ["整租", "合租"] as const;
+
 export function rentalType(text: string) {
-  const whole = text.includes("整租");
-  const shared = text.includes("合租");
-  if (whole === shared) return null;
-  return whole ? "整租" : "合租";
+  const found = rentalTypes.filter((kind) => text.includes(kind));
+  return found.length === 1 ? found[0]! : null;
 }
 
 export function bedroomCount(text: string) {

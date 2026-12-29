@@ -34,9 +34,8 @@ export function browserProfile(directory = dataDirectory(), headless = false) {
   return {
     status(): "idle" | "saved" | "external" {
       if (existsSync(lockFile)) {
-        const lease = tryLock();
+        using lease = tryLock();
         if (!lease) return "external";
-        lease.close();
       }
       return existsSync(profile) ? "saved" : "idle";
     },
@@ -58,11 +57,7 @@ export function browserProfile(directory = dataDirectory(), headless = false) {
     },
     async clear() {
       const lease = lock();
-      try {
-        await rm(profile, { recursive: true, force: true });
-      } finally {
-        lease.close();
-      }
+      await rm(profile, { recursive: true, force: true }).finally(() => lease.close());
     },
   };
 }
