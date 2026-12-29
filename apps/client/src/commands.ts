@@ -7,6 +7,12 @@ export type PageReport = {
   state: "ready" | "needs_human" | "unrecognized" | "unavailable" | "rate_limited" | "busy";
   message: string;
   retryAfterSeconds?: number;
+  account?: "signedIn" | "signedOut";
+};
+
+export type BrowserStatus = {
+  mode: "idle" | "saved" | "external" | "active";
+  tabs: (PageReport & { id: number; list: boolean; city: string | null })[];
 };
 
 const byUrl = type({ "+": "reject", url: "string.url" });
@@ -18,6 +24,8 @@ const params = {
   remove: byUrl,
   demo: type({ "+": "reject", enabled: "boolean" }),
   setPreferences: type({ "+": "reject", value: saved, expected: saved }),
+  browserStatus: type({ "+": "reject" }),
+  focus: type({ "+": "reject", id: "number.integer > 0 & number.safe" }),
   clearLogin: type({ "+": "reject" }),
   close: type({ "+": "reject" }),
   open: byUrl.merge({ "+": "reject", "login?": "boolean" }),
@@ -31,6 +39,8 @@ type Results = {
   remove: null;
   demo: null;
   setPreferences: null;
+  browserStatus: BrowserStatus;
+  focus: null;
   clearLogin: null;
   close: null;
   open: PageReport;

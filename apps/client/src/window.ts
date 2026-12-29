@@ -61,6 +61,15 @@ export async function openDesktop(
       db.setPreferences(value, expected);
       return null;
     },
+    browserStatus: () => {
+      requireLocal();
+      return browser.status();
+    },
+    focus: async ({ id }) => {
+      requireLocal();
+      await browser.focus(id);
+      return null;
+    },
     clearLogin: async () => {
       requireLocal();
       await browser.clearLogin();

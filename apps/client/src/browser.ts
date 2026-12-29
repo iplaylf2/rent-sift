@@ -4,11 +4,12 @@ import {
   type Platform,
   platformFor,
   platformForLogin,
+  platforms,
 } from "@rent-sift/platforms";
 import { type Filters, type Listing, listingsByUrl, matches } from "@rent-sift/rentals";
 import type { BrowserContext, Page } from "patchright";
 
-import type { PageReport } from "./commands.ts";
+import type { BrowserStatus, PageReport } from "./commands.ts";
 import { handoff, inspect } from "./page.ts";
 import { browserProfile } from "./profile.ts";
 
@@ -26,6 +27,8 @@ export class RentalBrowser {
   #context: Promise<BrowserContext> | undefined;
   #profile: ReturnType<typeof browserProfile>;
   #opening = false;
+  #tabIds = new WeakMap<Page, number>();
+  #lastId = 0;
   #requested = new WeakMap<Page, { site: Platform; url: string }>();
   #denied = new WeakSet<Page>();
   #backoff = new Map<string, number>();
@@ -38,7 +41,12 @@ export class RentalBrowser {
 
   #site(page: Page) {
     const url = new URL(page.url());
-    return platformFor(url) ?? platformForLogin(url) ?? this.#requested.get(page)?.site;
+    return (
+      platformFor(url) ??
+      platformForLogin(url) ??
+      platforms.find((site) => matchesLoginHome(site, url)) ??
+      this.#requested.get(page)?.site
+    );
   }
 
   async #start() {
@@ -93,7 +101,7 @@ export class RentalBrowser {
   async #inspect(
     page: Page,
     site: Platform,
-    action: "open" | "login" | "collect",
+    action: "open" | "login" | "status" | "collect",
   ): Promise<{ report: PageReport; listings: Listing[] }> {
     const stop = this.#limit(site.id) ?? (this.#denied.has(page) ? handoff(site.id) : undefined);
     if (stop) return { report: stop, listings: [] };
@@ -132,7 +140,7 @@ export class RentalBrowser {
       for (const tab of tabs) {
         const current = new URL(tab.url());
         const home = matchesLoginHome(site, current);
-        if (!home && this.#site(tab) !== site) continue;
+        if (this.#site(tab) !== site) continue;
         const same = home
           ? login && current.origin === target.origin
           : this.#requested.get(tab)?.url === target.href || current.href === target.href;
@@ -188,6 +196,32 @@ export class RentalBrowser {
     } finally {
       this.#opening = false;
     }
+  }
+
+  async status(): Promise<BrowserStatus> {
+    const context = await this.#context;
+    if (!context) return { mode: this.#profile.status(), tabs: [] };
+    const tabs: BrowserStatus["tabs"] = [];
+    for (const page of context.pages()) {
+      const site = this.#site(page);
+      if (!site) continue;
+      const url = new URL(page.url());
+      const { report } = await this.#inspect(page, site, "status");
+      if (page.isClosed() || page.url() !== url.href) continue;
+      const list = platformFor(url) === site;
+      const city = list || matchesLoginHome(site, url) ? site.city(url) : null;
+      const id = this.#tabIds.get(page) ?? ++this.#lastId;
+      this.#tabIds.set(page, id);
+      tabs.push({ ...report, id, list, city });
+    }
+    return { mode: "active", tabs };
+  }
+
+  async focus(id: number) {
+    const context = await this.#context;
+    const tab = context?.pages().find((page) => this.#tabIds.get(page) === id && this.#site(page));
+    if (!tab) throw new Error("平台窗口已关闭，请重新打开列表。");
+    await tab.bringToFront();
   }
 
   async collect(filters: Filters, save = false) {

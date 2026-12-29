@@ -17,6 +17,7 @@ export async function session(t: TestContext, respond: (route: Route) => Promise
   t.onTestFinished(() => db[Symbol.dispose]());
   const client = new RentalBrowser(() => db, {
     launch: async () => context,
+    status: () => "idle",
     clear: async () => {},
   });
   return { client, requests, context, db };

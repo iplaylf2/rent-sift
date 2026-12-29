@@ -17,6 +17,7 @@ test("desktop and MCP can take turns using a login until it is cleared", async (
   const url = "https://bj.lianjia.com/zufang/";
   const profile = browserProfile(dir.path, true);
   const other = browserProfile(dir.path, true);
+  assert.equal(other.status(), "idle");
   async function launch() {
     const context = await profile.launch();
     await context.route("**/*", (route) => route.fulfill(html("<body>合成列表</body>")));
@@ -31,8 +32,10 @@ test("desktop and MCP can take turns using a login until it is cleared", async (
       document.cookie = "demo=yes; Max-Age=3600; Secure; Path=/";
       localStorage.setItem("user", "demo");
     });
-    await assert.rejects(other.launch(), /正在使用/);
-    await assert.rejects(other.clear(), /正在使用/);
+    assert.equal(other.status(), "external");
+    assert.equal((await client.status()).mode, "active");
+    await assert.rejects(other.launch(), /使用/);
+    await assert.rejects(other.clear(), /使用/);
   } finally {
     await client.close();
     await context.close();
@@ -49,8 +52,10 @@ test("desktop and MCP can take turns using a login until it is cleared", async (
       await reopened.close();
     }
   }
+  assert.equal(other.status(), "saved");
   assert.deepEqual(await restored(), ["demo=yes", "demo"]);
   await client.clearLogin();
+  assert.equal(other.status(), "idle");
   assert.deepEqual(await restored(), ["", null]);
   assert.deepEqual(db.getPreferences(), { filters: { city: "北京" } });
 });

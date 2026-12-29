@@ -17,7 +17,7 @@ export function handoff(platform: string): PageReport {
 export async function inspect(
   page: Page,
   site: Platform,
-  action: "open" | "login" | "collect",
+  action: "open" | "login" | "status" | "collect",
 ): Promise<{ report: PageReport; listings: Listing[] }> {
   const url = new URL(page.url());
   const platform = site.id;
@@ -68,6 +68,23 @@ export async function inspect(
           return null;
         }
 
+        if (intent === "status") {
+          // Only report visible controls. A public list or saved browser profile proves no identity.
+          const signOut = Array.from(
+            document.querySelectorAll<HTMLElement>(
+              'header a, header button, nav a, nav button, .typeShowUser a, a[href^="/reglogin/logout"]',
+            ),
+          ).some(
+            (node) =>
+              !node.closest(selectors.card) &&
+              /^(退出登录|退出账号|安全退出)$/.test(visibleText(node).trim()),
+          );
+          const signIn = Array.from(document.querySelectorAll<HTMLElement>(entry)).some(
+            (node) => !node.closest(selectors.card) && /^登\s*录$/.test(visibleText(node).trim()),
+          );
+          if (signIn !== signOut) return signIn ? "signedOut" : "signedIn";
+          return [];
+        }
         if (intent === "login") {
           const controls = Array.from(document.querySelectorAll<HTMLElement>(entry)).filter(
             visible,
@@ -112,7 +129,10 @@ export async function inspect(
         selectors: site.selectors,
         action,
         expectedUrl: url.href,
-        entry: site.login.entry,
+        entry:
+          action === "status" && read
+            ? (site.login.listEntry ?? site.login.entry)
+            : site.login.entry,
       },
     )
     .catch((error: unknown) => {
@@ -126,6 +146,17 @@ export async function inspect(
       listings: [],
     };
   if (!snapshot || page.url() !== url.href) return { report: handoff(platform), listings: [] };
+  if (snapshot === "signedIn" || snapshot === "signedOut") {
+    return {
+      report: {
+        platform,
+        state: "ready",
+        account: snapshot,
+        message: read ? "已打开列表。" : "已打开平台首页。",
+      },
+      listings: [],
+    };
+  }
   if (typeof snapshot === "string") {
     if (snapshot === "clipped") {
       return {

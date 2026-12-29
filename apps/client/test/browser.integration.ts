@@ -99,6 +99,7 @@ test("429 honors Retry-After across tabs and does not block unrelated sites", as
   assert.equal(limited.state, "rate_limited");
   const otherSession = new RentalBrowser(() => db, {
     launch: async () => assert.fail("Unexpected browser launch"),
+    status: () => "idle",
     clear: async () => {},
   });
   assert.equal((await otherSession.open(lianjia)).state, "rate_limited");
@@ -314,4 +315,40 @@ test("an independent adapter can provide structured facts without changing filte
   const stored = db.search(query).items[0];
   assert.equal(stored?.url, "https://sample.invalid/units/3");
   assert.deepEqual(requests, [source.example]);
+});
+
+test("local status follows each open site without navigating, clicking or returning private data", async (t) => {
+  const { client, requests, context } = await session(t, (route) =>
+    route.fulfill(
+      html(
+        route.request().url() === lianjia
+          ? `<header><button>退出登录</button><span>个人资料</span></header>${card}`
+          : `<a id="login-nav" href="/user/login/">登录</a>${otherCards}`,
+      ),
+    ),
+  );
+  assert.deepEqual(await client.status(), { mode: "idle", tabs: [] });
+  await client.open(lianjia);
+  await client.open(woaiwojia);
+  const status = await client.status();
+  assert.deepEqual(
+    status.tabs.map((tab) => [tab.platform, tab.list, tab.account]),
+    [
+      ["lianjia", true, "signedIn"],
+      ["5i5j", true, "signedOut"],
+    ],
+  );
+  assert.doesNotMatch(JSON.stringify(status), /个人资料|花园|西苑|https:/);
+  const page = context.pages()[0]!;
+  await page.setContent(card);
+  assert.equal((await client.status()).tabs[0]?.account, undefined);
+  await page.setContent(`${loginEntry}<dialog open>安全验证</dialog>`);
+  const prompt = (await client.status()).tabs[0]!;
+  assert.equal(prompt.state, "needs_human");
+  assert.equal(prompt.account, undefined);
+  await client.focus(prompt.id);
+  await page.close();
+  await assert.rejects(client.focus(prompt.id), /已关闭/);
+  assert.equal((await client.status()).tabs.length, 1);
+  assert.deepEqual(requests, [lianjia, woaiwojia]);
 });
