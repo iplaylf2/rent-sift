@@ -13,3 +13,7 @@ pnpm desktop
 MCP stdio 启动命令为 `pnpm --dir /path/to/rent-sift --silent mcp`，请使用仓库绝对路径。
 
 `pnpm bundle` 在 `dist/` 生成当前平台的便携包和校验文件。[跨平台构建](.github/workflows/bundle.yml)
+
+## 许可证
+
+[BSD 3-Clause](LICENSE)

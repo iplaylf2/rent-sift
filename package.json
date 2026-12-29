@@ -1,6 +1,7 @@
 {
   "name": "rent-sift",
   "private": true,
+  "license": "BSD-3-Clause",
   "type": "module",
   "scripts": {
     "format": "oxfmt",

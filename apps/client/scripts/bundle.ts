@@ -84,6 +84,7 @@ const license = [join(bin, "LICENSE"), join(bin, "../LICENSE")].find(existsSync)
 assert.ok(license, "Node license not found");
 copyFileSync(license, join(stage, "NODE-LICENSE.txt"));
 copyFileSync(join(modules, "@opentelemetry/api/LICENSE"), join(stage, "Apache-2.0.txt"));
+copyFileSync("LICENSE", join(stage, "LICENSE"));
 copyFileSync("apps/client/USAGE.md", join(stage, "README.md"));
 for (const [file, entry] of [
   ["setup", "setup.js"],
