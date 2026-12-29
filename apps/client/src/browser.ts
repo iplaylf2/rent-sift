@@ -1,5 +1,10 @@
 import type { Catalog } from "@rent-sift/catalog";
-import { type Platform, platformFor, platformForLogin } from "@rent-sift/platforms";
+import {
+  matchesLoginHome,
+  type Platform,
+  platformFor,
+  platformForLogin,
+} from "@rent-sift/platforms";
 import { type Filters, type Listing, listingsByUrl, matches } from "@rent-sift/rentals";
 import type { BrowserContext, Page } from "patchright";
 
@@ -103,8 +108,8 @@ export class RentalBrowser {
     const site = platformFor(url);
     if (!site) throw new Error("请输入支持平台的 HTTPS 租房列表网址。");
     const platform = site.id;
-    const target = login && "url" in site.login ? site.login.url(url) : url;
-    const action = login && "entry" in site.login ? "login" : "open";
+    const target = login && site.login.onHomePage ? new URL("/", url) : url;
+    const action = login ? "login" : "open";
     const limit = this.#limit(platform);
     if (limit) return limit;
     if (this.#opening) {
@@ -167,7 +172,7 @@ export class RentalBrowser {
           }
         );
       }
-      if (login && "entry" in site.login && page.url() === target.href && !this.#denied.has(page)) {
+      if (login && page.url() === target.href && !this.#denied.has(page)) {
         // The site's header may be rendered after DOMContentLoaded. Never repeat the click.
         await page
           .locator(site.login.entry)
@@ -187,7 +192,7 @@ export class RentalBrowser {
     const items: Listing[] = [];
     for (const page of context?.pages() ?? []) {
       const site = this.#site(page);
-      if (!site) continue;
+      if (!site || matchesLoginHome(site, new URL(page.url()))) continue;
       const result = await this.#inspect(page, site, "collect");
       pages.push({ ...result.report, count: result.listings.length });
       items.push(...result.listings);

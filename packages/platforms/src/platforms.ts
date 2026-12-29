@@ -8,7 +8,7 @@ export interface Platform {
   host: RegExp;
   city: (url: URL) => string;
   listUrl: (city: string) => string | undefined;
-  login: { entry: string } | { path: string; url: (list: URL) => URL };
+  login: { entry: string; onHomePage?: boolean; redirectPath?: string };
   listPath: RegExp;
   detailPath: RegExp;
   selectors: {
@@ -52,20 +52,11 @@ const shared = {
   hf: "合肥",
 };
 
-const loginPath = "/user/login/";
-
 export const platforms: readonly [Platform, ...Platform[]] = [
   {
     id: "5i5j",
     name: "我爱我家",
-    login: {
-      path: loginPath,
-      url(list) {
-        const login = new URL(loginPath, list);
-        login.searchParams.set("preUrl", list.href);
-        return login;
-      },
-    },
+    login: { entry: "span#home-login-btn", onHomePage: true, redirectPath: "/user/login/" },
     ...cities({ ...shared, sz: "苏州" }, "https://hz.5i5j.com/smart/zufang/"),
     host: /^[a-z0-9-]+\.5i5j\.com$/,
     listPath: /^\/(?:smart\/zufang|zufang|zu)(?:\/|$)/,
@@ -117,9 +108,13 @@ export function matchesList(site: Platform, url: URL) {
   );
 }
 
+export function matchesLoginHome(site: Platform, url: URL) {
+  return site.login.onHomePage && url.pathname === "/" && matchesOrigin(site, url);
+}
+
 export function platformForLogin(url: URL) {
   return platforms.find(
-    (site) => "path" in site.login && site.login.path === url.pathname && matchesOrigin(site, url),
+    (site) => site.login.redirectPath === url.pathname && matchesOrigin(site, url),
   );
 }
 

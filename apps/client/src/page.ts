@@ -1,4 +1,4 @@
-import type { Platform } from "@rent-sift/platforms";
+import { matchesLoginHome, type Platform } from "@rent-sift/platforms";
 import { listingReader } from "@rent-sift/platforms/listings";
 import type { Listing } from "@rent-sift/rentals";
 import type { Page } from "patchright";
@@ -22,7 +22,8 @@ export async function inspect(
   const url = new URL(page.url());
   const platform = site.id;
   const read = listingReader(site, url);
-  if (!read) return { report: handoff(platform), listings: [] };
+  if (!read && (action === "collect" || !matchesLoginHome(site, url)))
+    return { report: handoff(platform), listings: [] };
 
   const snapshot = await page
     .evaluate(
@@ -68,7 +69,6 @@ export async function inspect(
         }
 
         if (intent === "login") {
-          if (!entry) return "manual";
           const controls = Array.from(document.querySelectorAll<HTMLElement>(entry)).filter(
             visible,
           );
@@ -110,7 +110,7 @@ export async function inspect(
         selectors: site.selectors,
         action,
         expectedUrl: url.href,
-        entry: "entry" in site.login ? site.login.entry : undefined,
+        entry: site.login.entry,
       },
     )
     .catch((error: unknown) => {
@@ -129,6 +129,7 @@ export async function inspect(
       snapshot === "clicked" &&
       (await page
         .getByText(/^(扫码登录|短信登录|密码登录)$/)
+        .filter({ visible: true })
         .first()
         .waitFor({ state: "visible", timeout: 4000 })
         .then(
@@ -141,7 +142,7 @@ export async function inspect(
     return { report: { platform, state: "needs_human", message }, listings: [] };
   }
   const collect = action === "collect";
-  const listings = snapshot.map(read).filter((item) => item !== undefined);
+  const listings = read ? snapshot.map(read).filter((item) => item !== undefined) : [];
   if (collect && !listings.length) {
     return {
       report: {
@@ -156,7 +157,7 @@ export async function inspect(
     report: {
       platform,
       state: "ready",
-      message: collect ? "已读取" : "已打开列表。",
+      message: collect ? "已读取" : read ? "已打开列表。" : "已打开平台首页。",
     },
     listings,
   };

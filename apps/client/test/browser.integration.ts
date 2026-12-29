@@ -209,25 +209,30 @@ test("5i5j reuses a login window opened separately without reading or reloading 
   assert.equal(page.url(), login);
 });
 
-test("5i5j opens the official login page with the requested list as return URL", async (t) => {
-  const url = woaiwojia;
+test("5i5j opens the city homepage dialog and never treats it as a rental list", async (t) => {
+  const home = "https://bj.5i5j.com/";
+  const url = "https://bj.5i5j.com/smart/zufang/?area=test";
   const { client, context, requests } = await session(t, (route) =>
-    route.fulfill(html('<input type="password">' + card)),
+    route.fulfill(
+      html(`
+      <span id="home-login-btn" onclick="document.querySelector('dialog').showModal()">登录</span>
+      <dialog><div>扫码登录</div><div>短信登录</div><div>密码登录</div></dialog>
+      ${otherCards}`),
+    ),
   );
   const result = await client.open(url, true);
   assert.equal(result.state, "needs_human");
-  const login = new URL(requests[0]!);
-  assert.equal(login.origin + login.pathname, "https://bj.5i5j.com/user/login/");
-  assert.equal(login.searchParams.get("preUrl"), url);
+  assert.match(result.message, /已打开登录弹窗/);
   assert.equal((await client.open(url)).state, "needs_human");
   assert.equal((await client.open(url, true)).state, "needs_human");
-  assert.deepEqual((await client.collect({})).listings, []);
-  assert.deepEqual(requests, [login.href]);
+  await assert.rejects(client.collect({}), /请先打开租房列表/);
+  assert.deepEqual(requests, [home]);
   const page = context.pages()[0]!;
+  await page.keyboard.press("Escape");
   await page.goto(url);
-  await page.setContent(card);
   assert.equal((await client.open(url)).state, "ready");
-  assert.equal(requests.length, 2);
+  assert.equal((await client.collect({})).listings.length, 2);
+  assert.deepEqual(requests, [home, url]);
 });
 
 test("an independent adapter can provide structured facts without changing filtering or storage", async (t) => {
