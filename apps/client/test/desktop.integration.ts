@@ -8,7 +8,8 @@ import type { Listing, Preferences } from "@rent-sift/rentals";
 import { afterAll, beforeAll, test } from "vitest";
 
 import { buildUI } from "../scripts/ui.ts";
-import type { RentalBrowser } from "../src/browser.ts";
+import { RentalBrowser } from "../src/browser.ts";
+import { browserProfile } from "../src/profile.ts";
 import { openDesktop } from "../src/window.ts";
 import { html, session } from "./session.ts";
 
@@ -17,7 +18,10 @@ const ui = join(assets.path, "ui");
 beforeAll(() => buildUI(ui));
 afterAll(() => assets[Symbol.dispose]());
 
-async function desktop(db: Catalog, browser?: RentalBrowser) {
+async function desktop(
+  db: Catalog,
+  browser = new RentalBrowser(() => db, browserProfile(assets.path, true)),
+) {
   const { page, closed } = await openDesktop(ui, db, true, browser);
   page.setDefaultTimeout(4000);
   return {
@@ -61,16 +65,18 @@ test("desktop uses a private demo and saves only after manual verification", asy
   await button("示例数据 · 退出").click();
   await button("浏览示例").waitFor();
   await button("采集房源").click();
+  await page.getByText("使用列表网址").click();
   await page.getByLabel("列表网址").fill("https://hz.5i5j.com/zufang/");
-  await button("打开列表").click();
+  await button("打开网址").click();
   await page.getByText(/原窗口.*验证/).waitFor();
-  await button("保存当前房源").click();
-  await page.getByText("已保存或更新 0 套房源").waitFor();
+  await button("回到原站").waitFor();
+  assert.ok(await button("保存当前房源").isDisabled());
   assert.equal(db.search().metrics.total, 0);
 
   const tab = context.pages()[0];
   assert.ok(tab);
   await tab.setContent(card);
+  await button("刷新状态").click();
   await button("保存当前房源").click();
   await page.getByText("已保存或更新 1 套房源").waitFor();
   await button("关闭").click();
@@ -190,12 +196,15 @@ test("capture offers the saved city and applies only the visible hard filters", 
   await using app = await desktop(db, client);
   const { page, button } = app;
   await button("采集房源").click();
-  await button("链家 · 上海").click();
+  await page.getByText("链家 · 上海").waitFor();
   await page.getByText("上海 · 整租 · 2 居室").waitFor();
   await page.getByText(/中心站.*优先级 1.*换乘 ≤ 0 次/).waitFor();
   await page.getByText(/喜欢安静的小区/).waitFor();
-  await button("打开列表").click();
-  await page.getByRole("status").waitFor();
+  await page
+    .getByRole("region", { name: "链家" })
+    .getByRole("button", { name: "打开列表" })
+    .click();
+  await page.getByText("列表已打开").waitFor();
   await button("保存当前房源").click();
   await page.getByText("已保存或更新 1 套房源").waitFor();
   assert.equal(db.search().items[0]?.title, "整租·晴园 两室一厅");
@@ -251,7 +260,7 @@ test("desktop edits the shared preference, including transit, without silently o
   } satisfies Preferences;
   assert.deepEqual(other.getPreferences(), saved);
   await button("采集房源").click();
-  await button("链家 · 上海").waitFor();
+  await page.getByText("链家 · 上海").waitFor();
   await button("关闭").click();
   await button("找房偏好").click();
   assert.equal(await dialog.getByRole("combobox", { name: "出租方式" }).inputValue(), "整租");
@@ -271,27 +280,105 @@ test("desktop edits the shared preference, including transit, without silently o
   assert.equal(other.getPreferences(), null);
 });
 
-test("the login dialog uses the preferred city and asks before clearing browser data", async (t) => {
-  const { db, client, requests } = await session(t, (route) =>
+test("capture offers login only on a signed-out site and follows account changes on focus", async (t) => {
+  const { db, client, requests, context } = await session(t, (route) =>
     route.fulfill(
-      html(`
-    <div class="typeShowUser"><span class="btn-login" onclick="document.querySelector('dialog').showModal()">登录</span></div>
-    <dialog><span>扫码登录</span></dialog>`),
+      html(
+        route.request().url().includes("lianjia.com")
+          ? `
+      <div class="typeShowUser"><span class="btn-login" onclick="document.querySelector('dialog').showModal()">登录</span></div>
+      <dialog><span>扫码登录</span></dialog>`
+          : "<header><button>退出登录</button></header>",
+      ),
     ),
   );
   const saved = { filters: { city: "北京" } };
   db.setPreferences(saved);
+  db.save([listing]);
   await using app = await desktop(db, client);
   const { button, page } = app;
-  await button("平台登录").click();
+  await button("采集房源").click();
+  const site = (name: string) => page.getByRole("region", { name });
+  await site("链家").waitFor();
+  assert.equal(await page.getByRole("button", { name: /登录/ }).count(), 0);
+  assert.ok(await button("保存当前房源").isDisabled());
+  assert.deepEqual(requests, []);
+  await site("我爱我家").getByText("打开列表").click();
+  await site("我爱我家")
+    .getByText(/已登录/)
+    .waitFor();
+  await site("链家").getByText("打开列表").click();
+  await button("登录链家").waitFor();
+  assert.equal(await button("登录我爱我家").count(), 0);
   await button("登录链家").click();
   await page.getByText(/已打开登录弹窗/).waitFor();
-  assert.deepEqual(requests, ["https://bj.lianjia.com/zufang/"]);
+  await button("回到原站").waitFor();
+  assert.equal(await button("登录链家").count(), 0);
+  await context.pages()[1]!.setContent("<header><a>退出登录</a></header>");
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await site("链家")
+    .getByText(/已登录/)
+    .waitFor();
+  assert.equal(await page.getByRole("button", { name: /登录/ }).count(), 0);
+  await site("链家").getByText("查看列表").click();
+  assert.deepEqual(requests, [
+    "https://bj.5i5j.com/smart/zufang/",
+    "https://bj.lianjia.com/zufang/",
+  ]);
   await button("结束浏览").click();
-  await page.getByText(/保留登录资料/).waitFor();
-  await button("清除登录资料").click();
-  await page.getByText(/将清除所有平台/).waitFor();
+  await page.getByText(/保留本机登录资料/).waitFor();
+  await button("浏览器资料").click();
+  await page.getByText(/清除后/).waitFor();
   await button("确认清除全部登录资料").click();
   await page.getByText(/已清除本机登录资料/).waitFor();
   assert.deepEqual(db.getPreferences(), saved);
+});
+
+test("a stale list login link does not trigger another sign-in after visiting the city homepage", async (t) => {
+  const { client, db, context, requests } = await session(t, (route) =>
+    route.fulfill(html('<a id="login-nav">登录</a>')),
+  );
+  db.setPreferences({ filters: { city: "北京" } });
+  await using app = await desktop(db, client);
+  const { button, page } = app;
+  await button("采集房源").click();
+  const site = page.getByRole("region", { name: "我爱我家" });
+  await site.getByText("打开列表").click();
+  await button("登录我爱我家").waitFor();
+  const home = await context.newPage();
+  await home.goto("https://bj.5i5j.com/");
+  for (const content of ["<header>首页</header>", "<header><button>退出登录</button></header>"]) {
+    await home.setContent(content);
+    await button("关闭").click();
+    await button("采集房源").click();
+    await site.getByText("列表已打开", { exact: true }).waitFor();
+    assert.equal(await button("登录我爱我家").count(), 0);
+  }
+  assert.deepEqual(requests, ["https://bj.5i5j.com/smart/zufang/", "https://bj.5i5j.com/"]);
+});
+
+test("capture explains a shared browser in use and refreshes when it is released", async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-external-"));
+  using db = new Catalog(":memory:");
+  const profile = browserProfile(dir.path, true);
+  const other = await profile.launch();
+  try {
+    await using app = await desktop(db, new RentalBrowser(() => db, profile));
+    const { button, page } = app;
+    await button("采集房源").click();
+    await page.getByText("平台浏览器已在其他窗口打开").waitFor();
+    assert.equal(await button("打开列表").count(), 0);
+    assert.equal(await button("结束浏览").count(), 0);
+    assert.equal(await button("保存当前房源").count(), 0);
+    assert.equal(other.pages().length, 1);
+    await other.close();
+    await button("刷新状态").click();
+    await button("浏览器资料").waitFor();
+    assert.equal(await button("打开列表").count(), 2);
+    assert.equal(await page.getByText(/已登录/).count(), 0);
+  } finally {
+    await other.close();
+  }
 });

@@ -10,7 +10,6 @@ import {
   Heart,
   House,
   LayoutGrid,
-  LogIn,
   MapPin,
   Plus,
   RefreshCw,
@@ -33,6 +32,7 @@ import {
   type Element,
 } from "solid-js";
 
+import { Capture } from "./Capture.tsx";
 import {
   call,
   date,
@@ -42,7 +42,7 @@ import {
   type Query,
   type SavedListing,
 } from "./client.ts";
-import { Capture, Details, Logins } from "./Dialogs.tsx";
+import { Details } from "./Dialogs.tsx";
 import { Change, CityArt, Overview } from "./Overview.tsx";
 import { PreferenceEditor } from "./PreferenceEditor.tsx";
 
@@ -77,7 +77,7 @@ function Select(props: {
 function App() {
   const [query, setQuery] = createSignal<Query>({});
   const [selected, setSelected] = createSignal<SavedListing>();
-  const [dialog, setDialog] = createSignal<"capture" | "preferences" | "login">();
+  const [dialog, setDialog] = createSignal<"capture" | "preferences">();
   const [error, setError] = createSignal("");
   const report = createDeferred(() => {
     const { keyword, ...filters } = query();
@@ -136,6 +136,7 @@ function App() {
                 <button
                   type="button"
                   class={mode() === key ? "active" : ""}
+                  aria-pressed={mode() === key ? "true" : "false"}
                   onClick={() =>
                     setQuery((current) => ({
                       ...current,
@@ -161,10 +162,6 @@ function App() {
                 <button type="button" onClick={() => setDialog("preferences")}>
                   <SlidersHorizontal />
                   找房偏好
-                </button>
-                <button type="button" onClick={() => setDialog("login")}>
-                  <LogIn />
-                  平台登录
                 </button>
                 {report().cities.length > 0 && (
                   <button type="button" class="primary" onClick={add}>
@@ -402,9 +399,6 @@ function App() {
       </main>
       <Show when={dialog() === "preferences"}>
         <PreferenceEditor preferences={report().preferences} onClose={dismiss} refresh={reload} />
-      </Show>
-      <Show when={dialog() === "login"}>
-        <Logins preferences={report().preferences} onClose={dismiss} />
       </Show>
       <Show when={dialog() === "capture"}>
         <Capture preferences={report().preferences} onClose={dismiss} refresh={reload} />

@@ -97,7 +97,6 @@ nav,
 .spread,
 .entry,
 .actions,
-.examples,
 footer,
 .list-top,
 h2,
@@ -626,12 +625,113 @@ dialog .icon {
 dialog .big {
   font-size: 29px;
 }
-.login-row {
-  padding: 12px 0;
+dialog:has(.capture) {
+  width: min(542px, 94vw);
+}
+.source-heading {
+  margin: 12px 0 6px;
+}
+button.subtle {
+  border-color: transparent;
+  color: var(--accent);
+  padding: 0 5px;
+  font-size: 13px;
+  height: 32px;
+}
+.subtle svg,
+.source-option svg,
+.capture summary svg {
+  width: 15px;
+  height: 15px;
+}
+.source-options {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.source-option,
+.occupied {
+  display: flex;
+  gap: 10px;
+  padding: 14px 16px;
+  align-items: center;
+}
+.source-option + .source-option {
   border-top: 1px solid var(--line);
 }
-.login-row button {
+.source-option > div {
+  margin-right: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.source-option small {
+  display: block;
+  color: #666880;
+  margin: 3px 0 0 15px;
+  font-size: 12px;
+}
+.source-option .attention {
+  color: #955000;
+}
+.source-option button {
+  font-size: 13px;
+  height: 34px;
+}
+.capture details {
+  margin: 9px 0 15px;
+}
+.capture summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  color: #62667e;
+  cursor: pointer;
+  font-size: 13px;
+  padding-block: 5px;
+}
+.capture details[open] summary svg {
+  transform: rotate(180deg);
+}
+.capture form.entry {
+  margin: 6px 0 18px;
+}
+.capture .actions {
+  margin-top: 14px;
+  padding-top: 16px;
+}
+.occupied {
+  background: #f6f5fc;
+  border-radius: 12px;
+  align-items: start;
+  padding: 18px;
+}
+.occupied svg {
   color: var(--accent);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+dialog[open] .occupied p {
+  margin: 5px 0 0;
+  font-size: 13px;
+}
+dialog[open] .capture-hint {
+  font-size: 13px;
+  margin: 12px 0 0;
+}
+.clear-profile {
+  text-align: right;
+}
+.clear-profile p {
+  text-align: left;
+}
+@media (max-width: 520px) {
+  .source-option,
+  .capture .actions {
+    flex-wrap: wrap;
+  }
+  .source-option > div {
+    flex-basis: 100%;
+  }
 }
 dialog:has(.editor) {
   width: min(556px, 94vw);
@@ -691,15 +791,6 @@ dialog:has(.editor) {
     display: block;
   }
 }
-.examples {
-  flex-wrap: wrap;
-}
-.examples button {
-  padding: 0 12px;
-  gap: 0;
-  font-size: 13px;
-  height: 34px;
-}
 .entry {
   margin-top: 18px;
 }
@@ -749,11 +840,11 @@ dialog:has(.editor) {
 .transit span {
   color: #65519f;
 }
-.notice,
-.notice > span {
+.capture output,
+.capture output > span {
   display: block;
 }
-.notice,
+.capture output:has(span),
 [role="alert"] {
   background: #f5f3ff;
   color: #6246ca;
