@@ -127,6 +127,14 @@ export function platformFor(url: URL) {
   return platforms.find((site) => matchesList(site, url));
 }
 
+export function platformForDetail(url: URL) {
+  return platforms.find((site) => matchesOrigin(site, url) && site.detailPath.test(url.pathname));
+}
+
+export function platformForOrigin(url: URL) {
+  return platforms.find((site) => matchesOrigin(site, url));
+}
+
 export interface Card {
   href: string;
   title: string;

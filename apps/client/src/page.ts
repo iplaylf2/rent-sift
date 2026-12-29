@@ -1,4 +1,10 @@
-import { matchesLoginHome, type Platform } from "@rent-sift/platforms";
+import {
+  matchesLoginHome,
+  type Platform,
+  platformForDetail,
+  platformForLogin,
+  platformForOrigin,
+} from "@rent-sift/platforms";
 import { listingReader } from "@rent-sift/platforms/listings";
 import type { Listing } from "@rent-sift/rentals";
 import { errors, type Locator, type Page } from "patchright";
@@ -9,7 +15,7 @@ export type PageAction = "open" | "login" | "status" | "collect";
 
 export function handoff(
   platform: string,
-  message = "请在原窗口完成登录或验证后确认。",
+  message = "请检查原窗口，确认页面恢复后再继续。",
 ): PageReport {
   return { platform, state: "needs_human", message };
 }
@@ -34,7 +40,11 @@ export async function inspect(
   const platform = site.id;
   const pause = (message?: string) => ({ report: handoff(platform, message), listings: [] });
   const read = listingReader(site, url);
-  if (!read && (action === "collect" || !matchesLoginHome(site, url))) return pause();
+  const detail = platformForDetail(url) === site;
+  const login = platformForLogin(url) === site;
+  const statusOnly = !read && !matchesLoginHome(site, url);
+  if (statusOnly && platformForOrigin(url) !== site) return pause();
+  if (!read && !statusOnly && action === "collect") return pause();
 
   const snapshot = await page
     .evaluate(
@@ -51,14 +61,19 @@ export async function inspect(
           return node.innerText;
         }
 
-        const prompt =
-          /人机验证|安全验证|访问验证|滑动验证|请完成验证|请完成安全校验|访问过于频繁|访问受限|请先登录|登录后查看|扫码登录|短信登录|验证码登录|captcha|security check/i;
+        if (location.href !== expectedUrl) return null;
+        const verification =
+          /人机验证|安全验证|访问验证|滑动验证|请完成验证|安全校验|安全检测|captcha|security check/i;
+        const loginPrompt = /请先登录|登录后查看|扫码登录|短信登录|验证码登录|密码登录/;
+        const prompts = Array.from(
+          document.querySelectorAll<HTMLElement>(
+            'dialog, [role="dialog"], h1, h2, [aria-modal="true"], [class*="verify" i], [class*="modal" i], [class*="login" i]',
+          ),
+          visibleText,
+        );
+        if (!document.querySelector(selectors.card)) prompts.push(visibleText(document.body));
         const challenge = [
-          'input[type="password"]',
-          'input[autocomplete="one-time-code"]',
-          'input[placeholder*="验证码"]',
           'iframe[src*="captcha" i]',
-          'iframe[src*="/login" i]',
           'iframe[title*="验证"]',
           'iframe[src*="/verify" i]',
           '[id*="captcha" i]',
@@ -66,18 +81,22 @@ export async function inspect(
           '[class*="geetest" i]',
         ];
         if (
-          location.href !== expectedUrl ||
-          prompt.test(document.title) ||
-          (!document.querySelector(selectors.card) && prompt.test(visibleText(document.body))) ||
-          Array.from(document.querySelectorAll<HTMLElement>(challenge.join(","))).some(visible) ||
+          prompts.some((text) => verification.test(text)) ||
+          Array.from(document.querySelectorAll<HTMLElement>(challenge.join(","))).some(visible)
+        )
+          return "visible";
+        if (verification.test(document.title)) return "title";
+        prompts.push(document.title);
+        if (prompts.some((text) => /访问过于频繁|访问受限/.test(text))) return "restricted";
+        if (
+          prompts.some((text) => loginPrompt.test(text)) ||
           Array.from(
             document.querySelectorAll<HTMLElement>(
-              'dialog, [role="dialog"], h1, h2, [aria-modal="true"], [class*="verify" i], [class*="modal" i], [class*="login" i]',
+              'input[type="password"], input[autocomplete="one-time-code"], input[placeholder*="验证码"], iframe[src*="/login" i]',
             ),
-          ).some((node) => prompt.test(visibleText(node)))
-        ) {
-          return null;
-        }
+          ).some(visible)
+        )
+          return "login";
 
         function isLogin(node: HTMLElement) {
           return !node.closest(selectors.card) && /^登\s*录$/.test(node.innerText.trim());
@@ -138,7 +157,7 @@ export async function inspect(
       },
       {
         selectors: site.selectors,
-        action,
+        action: statusOnly ? "status" : action,
         expectedUrl: url.href,
         entry:
           action === "status" && read
@@ -157,6 +176,20 @@ export async function inspect(
       listings: [],
     };
   if (!snapshot || page.url() !== url.href) return pause();
+  if (snapshot === "visible" || snapshot === "title") {
+    const result = pause(
+      snapshot === "visible"
+        ? "原窗口显示验证提示，请按页面指引处理后确认。"
+        : "页面标题出现验证提示，未看到验证控件。请检查原窗口，若已恢复请确认。",
+    );
+    result.report.verification = snapshot;
+    return result;
+  }
+  if (snapshot === "restricted") return pause("原窗口提示访问受限，请暂停并检查原站。");
+  if (login || snapshot === "login") return pause("请在原窗口完成登录后确认。");
+  if (detail)
+    return { report: { platform, state: "ready", message: "已打开房源详情。" }, listings: [] };
+  if (statusOnly) return pause();
   if (snapshot === "clipped") return pause("请拉宽原窗口后手动点击「登录」。");
   if (snapshot === "clicked" || snapshot === "manual") {
     const opened =

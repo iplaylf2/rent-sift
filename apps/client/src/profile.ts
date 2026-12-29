@@ -1,15 +1,27 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { dataDirectory } from "@rent-sift/catalog";
+import { platforms } from "@rent-sift/platforms";
 import { chromium } from "patchright";
 
 export function browserProfile(directory = dataDirectory(), headless = false) {
   const root = join(directory, "rent-sift-chromium");
   const profile = join(root, "profile");
   const lockFile = join(root, "lock.sqlite3");
+  // Only the profile lease holder writes these empty signals. No page or account data.
+  const signals = platforms.map(({ id }) => ({ id, path: join(root, `verify-${id}`) }));
+  function clearSignals() {
+    for (const { path } of signals) {
+      try {
+        rmSync(path, { force: true });
+      } catch {
+        console.error("无法清除旧的验证提示。");
+      }
+    }
+  }
 
   // Serialize launches and deletion across processes without locking the rental catalog.
   function tryLock() {
@@ -32,6 +44,21 @@ export function browserProfile(directory = dataDirectory(), headless = false) {
   }
 
   return {
+    verification: {
+      set(platform: string, pending: boolean) {
+        const signal = signals.find(({ id }) => id === platform);
+        if (!signal) return;
+        if (pending) writeFileSync(signal.path, "", { mode: 0o600, flag: "a" });
+        else rmSync(signal.path, { force: true });
+      },
+      external() {
+        const pending = signals.filter(({ path }) => existsSync(path)).map(({ id }) => id);
+        if (!pending.length) return [];
+        using lease = tryLock();
+        // Ignore leftovers if the owner crashed.
+        return lease ? [] : pending;
+      },
+    },
     status(): "idle" | "saved" | "external" {
       if (existsSync(lockFile)) {
         using lease = tryLock();
@@ -42,13 +69,17 @@ export function browserProfile(directory = dataDirectory(), headless = false) {
     async launch() {
       const lease = lock();
       try {
+        clearSignals();
         const context = await chromium.launchPersistentContext(profile, {
           headless,
           viewport: null,
           locale: "zh-CN",
           acceptDownloads: false,
         });
-        context.once("close", () => lease.close());
+        context.once("close", () => {
+          clearSignals();
+          lease.close();
+        });
         return context;
       } catch (error) {
         lease.close();

@@ -4,6 +4,7 @@ import {
   ExternalLink,
   Globe,
   RefreshCw,
+  ShieldAlert,
   ShieldCheck,
 } from "@lucide/solid";
 import type { Desktop } from "@rent-sift/client";
@@ -17,14 +18,62 @@ import { Dialog } from "./Dialogs.tsx";
 type Status = Desktop["browserStatus"]["result"];
 type Tab = Status["tabs"][number];
 
+export function VerificationNotice(props: { check: () => void; tabs?: Tab[] | undefined }) {
+  const [notice, setNotice] = createSignal<Desktop["verification"]["result"]>();
+  const names = () => notice()?.platforms.map(platformName).join("、");
+  onSettled(() => {
+    const title = document.title;
+    let active = true;
+    let timer: number;
+    async function read() {
+      // Only read local signals. Never navigate, inspect a tab or repeat a capture on a timer.
+      const next = await call("verification", {}).catch(() => undefined);
+      if (!active) return;
+      if (next) {
+        setNotice(next);
+        document.title = next.platforms.length
+          ? `待检查 · ${next.platforms.map(platformName).join("、")} · Rent Sift`
+          : title;
+      }
+      timer = window.setTimeout(read, 2000);
+    }
+    void read();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      document.title = title;
+    };
+  });
+  return (
+    <Show when={names() && !props.tabs?.some((tab) => tab.verification)}>
+      <section class="verification" role="alert">
+        <ShieldAlert />
+        <div>
+          <strong>{names()} · 检测到验证提示</strong>
+          <div>
+            {notice()?.external
+              ? "请检查原站窗口。若页面已恢复，请回到发起采集的会话确认。"
+              : "请检查原窗口。页面可能已恢复，采集不会自动重试。"}
+          </div>
+        </div>
+        <Show when={!notice()?.external}>
+          <button type="button" onClick={props.check}>
+            检查窗口
+          </button>
+        </Show>
+      </section>
+    </Show>
+  );
+}
+
 function describe(site: Platform, pages: Tab[]) {
   const tabs = pages.filter((tab) => tab.platform === site.id);
-  const pending = tabs.find((tab) => tab.state !== "ready");
+  const pending = tabs.find((tab) => tab.verification) ?? tabs.find((tab) => tab.state !== "ready");
   if (pending) {
     return {
       focus: pending,
       pending: true,
-      caption: pending.state === "rate_limited" ? "平台限流" : "请在原站处理",
+      caption: pending.message,
     };
   }
   const list = tabs.find((tab) => tab.list);
@@ -62,13 +111,18 @@ function PlatformRow(props: {
   });
   const city = () => state().focus?.city ?? props.city ?? site.city(example);
   return (
-    <section class="source-option" aria-label={site.name}>
+    <section class="source-option" aria-label={site.name} data-check={state().focus?.verification}>
       <div>
         <strong>
-          <i class={`dot ${site.id}`} />
+          {state().focus?.verification ? <ShieldAlert /> : <i class={`dot ${site.id}`} />}
           {site.name} · {city()}
+          {state().focus?.verification === "visible" && " · 需要验证"}
+          {state().focus?.verification === "title" && " · 请核对页面"}
         </strong>
-        <small class={state().pending ? "attention" : ""}>
+        <small
+          class={state().pending ? "attention" : ""}
+          role={state().focus?.verification ? "alert" : undefined}
+        >
           {state().caption || target()?.hostname || "请使用列表网址"}
         </small>
       </div>
@@ -129,7 +183,13 @@ export function Capture(props: {
   const [confirm, setConfirm] = createSignal(false);
   const [messages, setMessages] = createSignal<string[]>([]);
   const [status, setStatus] = createSignal<Status>();
-  const lists = () => status()?.tabs.filter((tab) => tab.list && tab.state === "ready").length ?? 0;
+  const lists = () =>
+    status()?.tabs.filter(
+      (tab, _, tabs) =>
+        tab.list &&
+        tab.state === "ready" &&
+        !tabs.some((other) => other.platform === tab.platform && other.verification),
+    ).length ?? 0;
   const [reportId, setReportId] = createSignal<number | null>(null);
   let request = 0;
 
@@ -137,7 +197,22 @@ export function Capture(props: {
     const id = ++request;
     try {
       const current = await call("browserStatus", {});
-      if (request === id) setStatus(current);
+      if (request === id) {
+        const cleared = status()?.tabs.filter(
+          (previous) =>
+            previous.verification &&
+            current.tabs.some((tab) => tab.id === previous.id && tab.state === "ready") &&
+            !current.tabs.some((tab) => tab.platform === previous.platform && tab.verification),
+        );
+        if (cleared?.length) {
+          const names = [...new Set(cleared.map((tab) => platformName(tab.platform)))];
+          setMessages((existing) => [
+            ...existing,
+            `${names.join("、")} · 当前未见验证提示。请确认原站状态后手动继续。`,
+          ]);
+        }
+        setStatus(current);
+      }
     } catch (e) {
       if (request === id) {
         setStatus(undefined);
@@ -173,7 +248,7 @@ export function Capture(props: {
   function open(target: string, login = false) {
     void run(login ? "正在打开登录窗口…" : "正在打开列表…", async () => {
       const result = await call("open", { url: target, login });
-      return result.state === "ready" ? [] : [result.message];
+      return result.state === "ready" || result.verification ? [] : [result.message];
     });
   }
   function focus(tab: Tab) {
@@ -194,13 +269,14 @@ export function Capture(props: {
     return [
       `已保存或更新 ${saved} 套房源 · 新增 ${added} 套`,
       ...pages
-        .filter((p) => p.state !== "ready")
+        .filter((p) => p.state !== "ready" && !p.verification)
         .map((p) => `${platformName(p.platform)} · ${p.message}`),
     ];
   }
   return (
     <Dialog title="采集房源" onClose={props.onClose}>
       <div class="capture">
+        <VerificationNotice tabs={status()?.tabs} check={refresh} />
         <div class="spread source-heading">
           <span>{status()?.mode === "external" ? "平台浏览器" : "房源平台"}</span>
           <button type="button" class="subtle" disabled={busy()} onClick={refresh}>

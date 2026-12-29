@@ -73,7 +73,9 @@ test("a visible challenge at the original URL blocks reads and new navigation", 
   const { client, context, requests } = await session(t, (route) =>
     route.fulfill(html(`${card}<div role="dialog">请完成人机验证</div>`)),
   );
-  assert.equal((await client.open(lianjia)).state, "needs_human");
+  const blocked = await client.open(lianjia);
+  assert.equal(blocked.state, "needs_human");
+  assert.equal(blocked.verification, "visible");
   assert.deepEqual((await client.collect({})).listings, []);
   assert.equal((await client.open(lianjia, true)).state, "needs_human");
   assert.equal((await client.open(`${lianjia}pg2/`)).state, "needs_human");
@@ -82,6 +84,73 @@ test("a visible challenge at the original URL blocks reads and new navigation", 
   assert.equal((await client.collect({})).listings.length, 1);
   assert.equal((await client.open(lianjia)).state, "ready");
   assert.deepEqual(requests, [lianjia]);
+});
+
+test("a title alone prompts a check without asserting a visible challenge", async (t) => {
+  const { client, context, requests } = await session(t, (route) =>
+    route.fulfill(html(`<title>CAPTCHA</title>${card}`)),
+  );
+  const result = await client.open(lianjia);
+  assert.equal(result.verification, "title");
+  assert.match(result.message, /标题.*未看到验证控件/);
+  assert.deepEqual(client.verification().platforms, ["lianjia"]);
+  const page = context.pages()[0]!;
+  await page.setContent(card);
+  assert.equal((await client.status()).tabs[0]?.state, "ready");
+  assert.deepEqual(client.verification().platforms, []);
+  await page.setContent('<dialog open>验证码登录<input type="password"></dialog>');
+  const login = (await client.status()).tabs[0]!;
+  assert.equal(login.state, "needs_human");
+  assert.equal(login.verification, undefined);
+  assert.match(login.message, /登录/);
+  assert.deepEqual(requests, [lianjia]);
+});
+
+test("a platform redirect can show verification without becoming a list or exposing its URL", async (t) => {
+  const redirect = "https://account.lianjia.com/check/?private=example";
+  const { client, context, requests } = await session(t, (route) =>
+    route.request().url() === lianjia
+      ? route.fulfill(html(`<script>location.replace("${redirect}")</script>`))
+      : route.fulfill({ status: 403, ...html("<h1>请完成安全校验</h1>") }),
+  );
+  await client.open(lianjia);
+  await context.pages()[0]!.waitForURL(redirect);
+  const state = await client.status();
+  assert.equal(state.tabs[0]?.verification, "visible");
+  assert.equal(state.tabs[0]?.list, false);
+  assert.doesNotMatch(JSON.stringify(state), /private|example|https:/);
+  assert.deepEqual((await client.collect({})).listings, []);
+  assert.deepEqual(requests, [lianjia, redirect]);
+  await context.pages()[0]!.close();
+  assert.deepEqual(client.verification().platforms, []);
+});
+
+test("a detail challenge pauses just that platform and details never count as lists", async (t) => {
+  const detail = `${lianjia}BJ100.html`;
+  const { client, context, requests } = await session(t, (route) => {
+    const url = route.request().url();
+    if (url === detail) return route.fulfill(html("<h1>请完成人机验证</h1>"));
+    return route.fulfill(html(url === lianjia ? card : otherCards));
+  });
+  await client.open(lianjia);
+  await client.open(woaiwojia);
+  const page = await context.newPage();
+  await page.goto(detail);
+  const pending = (await client.status()).tabs.at(-1)!;
+  assert.equal(pending.verification, "visible");
+  assert.equal(pending.list, false);
+  assert.equal((await client.open(lianjia)).state, "needs_human");
+  const paused = await client.collect({});
+  assert.deepEqual(
+    paused.pages.map((p) => p.state),
+    ["needs_human", "ready"],
+  );
+  assert.equal(paused.listings.length, 2);
+  await page.setContent(card);
+  assert.equal((await client.status()).tabs.at(-1)?.state, "ready");
+  assert.equal((await client.collect({})).listings.length, 3);
+  await assert.rejects(client.open(detail), /列表网址/);
+  assert.deepEqual(requests, [lianjia, woaiwojia, detail]);
 });
 
 test("429 honors Retry-After across tabs and does not block unrelated sites", async (t) => {

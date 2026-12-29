@@ -68,6 +68,7 @@ export async function openDesktop(
       return null;
     },
     browserStatus: () => local().browser.status(),
+    verification: () => local().browser.verification(),
     focus: async ({ id }) => {
       await local().browser.focus(id);
       return null;

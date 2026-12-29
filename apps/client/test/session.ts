@@ -7,7 +7,7 @@ import { RentalBrowser } from "../src/browser.ts";
 export async function session(t: TestContext, respond: (route: Route) => Promise<void>) {
   const browser = await chromium.launch();
   t.onTestFinished(() => browser.close());
-  const context = await browser.newContext();
+  const context = await browser.newContext({ offline: true });
   const requests: string[] = [];
   await context.route("**/*", (route) => {
     requests.push(route.request().url());

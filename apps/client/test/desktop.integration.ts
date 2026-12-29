@@ -68,12 +68,16 @@ test("desktop uses a private demo and saves only after manual verification", asy
   await page.getByLabel("列表网址").fill("https://hz.5i5j.com/zufang/");
   await button("打开网址").click();
   await page.getByText(/原窗口.*验证/).waitFor();
+  await page.getByRole("alert").filter({ hasText: "原窗口显示验证提示" }).waitFor();
+  await page.getByText("我爱我家 · 杭州 · 需要验证").waitFor();
   await button("回到原站").waitFor();
   assert.ok(await button("保存当前房源").isDisabled());
   assert.equal(db.search().metrics.total, 0);
 
   await context.pages()[0]!.setContent(card);
   await button("刷新状态").click();
+  await page.getByText(/当前未见验证提示/).waitFor();
+  assert.equal(db.search().metrics.total, 0);
   await button("保存当前房源").click();
   await page.getByText("已保存或更新 1 套房源").waitFor();
   await button("关闭").click();
@@ -92,6 +96,50 @@ test("desktop uses a private demo and saves only after manual verification", asy
   assert.equal(db.search().metrics.total, 0);
   assert.deepEqual(requests, ["https://hz.5i5j.com/zufang/"]);
 });
+
+test(
+  "a report reader sees an external session's verification notice without opening the site",
+  { timeout: 15000 },
+  async () => {
+    using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-notice-"));
+    using db = new Catalog(":memory:");
+    db.save([listing]);
+    const profile = browserProfile(dir.path, true);
+    const reader = new RentalBrowser(() => db, browserProfile(dir.path, true));
+    await using app = await desktop(db, reader);
+    const { button, page } = app;
+    await button("找房报告").click();
+    await page.getByText("还没有找房报告").waitFor();
+    const originalTitle = await page.title();
+    await using context = await profile.launch();
+    await context.setOffline(true);
+    const owner = new RentalBrowser(() => db, { ...profile, launch: async () => context });
+    const list = "https://hz.lianjia.com/zufang/";
+    const detail = `${list}HZ123.html`;
+    const requests: string[] = [];
+    await context.route("**/*", async (route) => {
+      requests.push(route.request().url());
+      await route.fulfill(
+        html(route.request().url() === list ? "列表" : "<h1>安全验证</h1>隐私字段"),
+      );
+    });
+    await owner.open(list);
+    const tab = await context.newPage();
+    await tab.goto(detail);
+    const alert = page.getByRole("alert").filter({ hasText: "链家 · 检测到验证提示" });
+    await alert.waitFor();
+    assert.match(await page.title(), /待检查.*链家/);
+    assert.deepEqual(reader.verification(), { platforms: ["lianjia"], external: true });
+    assert.match(await alert.innerText(), /发起采集的会话/);
+    assert.equal(await button("检查窗口").count(), 0);
+    await tab.setContent("房源详情");
+    await owner.status();
+    await alert.waitFor({ state: "detached" });
+    assert.equal(await page.title(), originalTitle);
+    assert.deepEqual(requests, [list, detail]);
+    assert.equal(db.reports().history.length, 0);
+  },
+);
 
 test("filters keep focus and update the list and chart together", async () => {
   using db = new Catalog(":memory:");

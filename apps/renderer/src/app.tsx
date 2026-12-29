@@ -32,7 +32,7 @@ import {
   type Element,
 } from "solid-js";
 
-import { Capture } from "./Capture.tsx";
+import { Capture, VerificationNotice } from "./Capture.tsx";
 import {
   call,
   date,
@@ -188,6 +188,9 @@ function App() {
         </div>
       </header>
       <main class="shell">
+        <Show when={!report().demo && dialog() !== "capture"}>
+          <VerificationNotice check={add} />
+        </Show>
         {error() && (
           <p role="alert">
             {error()}{" "}

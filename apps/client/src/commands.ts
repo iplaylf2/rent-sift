@@ -9,6 +9,7 @@ export type PageReport = {
   message: string;
   retryAfterSeconds?: number;
   account?: "signedIn" | "signedOut";
+  verification?: "visible" | "title";
 };
 
 export type BrowserStatus = {
@@ -29,6 +30,7 @@ const params = {
   demo: type({ "+": "reject", enabled: "boolean" }),
   setPreferences: type({ "+": "reject", value: saved, expected: saved }),
   browserStatus: empty,
+  verification: empty,
   focus: type({ "+": "reject", id: "number.integer > 0 & number.safe" }),
   clearLogin: empty,
   close: empty,
@@ -46,6 +48,7 @@ type Results = {
   demo: null;
   setPreferences: null;
   browserStatus: BrowserStatus;
+  verification: { platforms: string[]; external: boolean };
   focus: null;
   clearLogin: null;
   close: null;
