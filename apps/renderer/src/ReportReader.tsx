@@ -70,7 +70,13 @@ type ReaderProps = {
   star: (item: SavedListing) => void;
 };
 
-function Comparison(props: ReaderProps & { toTop: () => void }) {
+function sharedCaution({ items, size }: Report) {
+  const note = items[0]?.caution?.trim();
+  if (!note || size < 2 || size !== items.length) return undefined;
+  return items.every((item) => item.caution?.trim() === note) ? note : undefined;
+}
+
+function Comparison(props: ReaderProps & { shared: string | undefined; toTop: () => void }) {
   const position = props.position;
   const [query, setQuery] = createSignal(position.query ?? "");
   const [low, setLow] = createSignal(position.low ?? false);
@@ -82,7 +88,7 @@ function Comparison(props: ReaderProps & { toTop: () => void }) {
   const matches = createMemo(() => {
     const needle = query().trim().toLowerCase();
     const rows = items()
-      .map((item, index) => ({ ...item, rank: index + 1 }))
+      .map((item, index) => ({ ...item, rank: index + 1, caution: item.caution?.trim() }))
       .filter(
         ({ listing, rent, reason, caution }) =>
           !needle ||
@@ -99,7 +105,21 @@ function Comparison(props: ReaderProps & { toTop: () => void }) {
             .includes(needle),
       );
     if (low()) rows.sort((a, b) => (a.rent ?? Infinity) - (b.rent ?? Infinity));
-    return rows;
+    // Only consecutive results can share a local note. Count the whole run before pagination.
+    let group: { id: string; count: number; text: string } | undefined;
+    return rows.map((row) => {
+      const text = row.caution;
+      if (!text || text === props.shared || text === row.reason?.trim()) {
+        group = undefined;
+        return { ...row, note: undefined, describedBy: undefined };
+      }
+      if (group?.text === text) {
+        group.count++;
+        return { ...row, note: undefined, describedBy: group.id };
+      }
+      group = { id: `note-${row.rank}`, count: 1, text };
+      return { ...row, note: group, describedBy: undefined };
+    });
   });
   const index = () => matches().findIndex((row) => row.listing.url === selected());
   let section: HTMLElement | undefined;
@@ -195,9 +215,18 @@ function Comparison(props: ReaderProps & { toTop: () => void }) {
           }
         >
           {(row) => (
-            <li class="compare-row">
+            <li class="compare-row" aria-describedby={row().describedBy}>
+              {(row().note?.count ?? 0) > 1 && (
+                <p class="group-note" id={row().note?.id}>
+                  <strong>以下 {row().note?.count} 套</strong>
+                  {row().caution}
+                </p>
+              )}
               <div class="property">
-                <span class="rank" title={collected() ? "采集顺序" : "推荐顺序"}>
+                <span
+                  class="rank"
+                  title={row().describedBy ? row().caution : collected() ? "采集顺序" : "推荐顺序"}
+                >
                   {String(row().rank).padStart(2, "0")}
                 </span>
                 <button
@@ -230,10 +259,10 @@ function Comparison(props: ReaderProps & { toTop: () => void }) {
                 </button>
               </div>
               <p class="reason">{row().reason ?? (row().listing.details || "暂无描述")}</p>
-              <div class="caution">
-                <span>{collected() ? "房源库更新" : "待核实与取舍"}</span>
-                <p>{row().caution ?? date(row().listing.lastSeen)}</p>
-              </div>
+              {row().note?.count === 1 && <p class="caution">{row().caution}</p>}
+              {collected() && row().listing.lastSeen > props.report.created && (
+                <p class="updated">房源库更新于 {date(row().listing.lastSeen)}</p>
+              )}
             </li>
           )}
         </For>
@@ -285,6 +314,14 @@ export function ReportReader(
   },
 ) {
   const position = props.position;
+  const shared = createMemo(() => sharedCaution(props.report));
+  const basis = () => {
+    const note = shared();
+    const { caveat, summary } = props.report;
+    return note && note !== caveat.trim() && note !== summary.trim()
+      ? caveat + "\n" + note
+      : caveat;
+  };
   let reader: HTMLDivElement | undefined;
   onSettled(() => {
     if (reader) reader.scrollTop = position.top ?? 0;
@@ -321,11 +358,12 @@ export function ReportReader(
         <Show when={props.report.capture}>{(stats) => <Receipt data={stats()} />}</Show>
         <p class="basis">
           <Info />
-          {props.report.caveat}
+          {basis()}
         </p>
       </section>
       <Comparison
         report={props.report}
+        shared={shared()}
         position={position}
         demo={props.demo}
         refresh={props.refresh}

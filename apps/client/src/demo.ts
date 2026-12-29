@@ -47,6 +47,9 @@ export function createDemo() {
       details: `${areas[i % areas.length]} · ${shared ? 16 + (i % 6) : Math.round(rent / 65)}㎡ · ${i % 2 ? "南北" : "朝南"} · ${i % 3 ? "中楼层" : "高楼层"}`,
       monthlyRent: rent,
     };
+    if (i === 0) item.details += " · 有电梯 · 季付";
+    if (i === 18) item.details += " · 无电梯 · 月付";
+    if (i === 9) item.details += " · 租期半年";
     const seen = now - (5 + i * 42) * 60000;
     if (i % 3 === 0 || i % 5 === 2) {
       demo.save([{ ...item, monthlyRent: rent + 300 }], seen - 14 * 86400000);
@@ -57,13 +60,14 @@ export function createDemo() {
   });
   const picks = demo.search({ rentalType: "整租", bedrooms: 2, order: "low" }).items.slice(0, 3);
   demo.publish({
-    title: "杭州整租两居 · 月租与通勤对比",
-    summary: "先比较这三套月租较低的两居。看房前可以先确认起租时间，再估算工作日的门到门通勤。",
-    caveat: "示例房源均为合成数据。挂牌月租不包含物业费和通勤费用。",
+    title: "杭州整租两居 · 付款方式与居住条件",
+    summary:
+      "文新两套同价。想少爬楼先看晴川里，需要月付先看棠溪苑。南星的江南公馆每月多 100 元，面积多 2㎡。",
+    caveat: "示例房源均为合成数据。挂牌月租不含物业费。约看前先确认入住日期和到地铁站的步行时间。",
     candidates: picks.map((item) => ({
       url: item.url,
       reason: item.details,
-      caution: "确认入住日期和到地铁站的实际步行时间。",
+      ...(item.details.includes("租期半年") && { caution: "想住满一年，先问能否续签。" }),
     })),
   });
   return demo;

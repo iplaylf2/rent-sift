@@ -301,6 +301,19 @@ main.shell:has(.reports) {
 .compare-row:hover {
   background: #fcfcff;
 }
+.compare-row:has(.group-note),
+.compare-row[aria-describedby] {
+  box-shadow: inset 3px 0 #c9baf7;
+}
+.group-note {
+  margin: 0 0 14px;
+  color: #504377;
+  font-size: 13px;
+}
+.group-note strong {
+  margin-right: 10px;
+  white-space: nowrap;
+}
 .property {
   gap: 12px;
 }
@@ -355,20 +368,14 @@ main.shell:has(.reports) {
   color: #e94978;
 }
 .reason,
-.caution {
+.caution,
+.updated {
   margin: 6px 0 0 var(--indent);
 }
-.caution {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
+.caution,
+.updated {
   color: #636880;
   font-size: 13px;
-}
-.caution span {
-  color: #915421;
-  font-weight: 550;
-  white-space: nowrap;
 }
 .more {
   display: block;
@@ -565,15 +572,5 @@ main.shell:has(.reports) {
   }
   .quote .price {
     font-size: 16px;
-  }
-  .caution {
-    display: block;
-  }
-  .caution span,
-  .caution p {
-    display: inline;
-  }
-  .caution span {
-    margin-right: 7px;
   }
 }

@@ -500,6 +500,62 @@ test("a saved collection opens its report and a later analysis can be read and a
   assert.deepEqual(requests, ["https://hz.5i5j.com/zufang/"]);
 });
 
+test("report notes appear once at the scope they apply to", async () => {
+  using db = new Catalog(":memory:");
+  const rows = [3300, 3500, 3400, 3600].map((monthlyRent, i) => ({
+    ...listing,
+    title: "测试公寓 " + (i + 1) + " 幢",
+    url: listing.url + i,
+    monthlyRent,
+  }));
+  db.save(rows);
+  const brief = {
+    title: "入住方案",
+    summary: "先看一幢",
+    caveat: "挂牌条件尚未实测",
+    candidates: rows.map(({ url }, i) => ({
+      url,
+      reason: i + 1 + " 层无电梯",
+      caution: "确认交房日期",
+    })),
+  };
+  db.publish(brief);
+  db.publish({
+    ...brief,
+    title: "租期对比",
+    candidates: [
+      brief.candidates[0]!,
+      brief.candidates[1]!,
+      { url: rows[2]!.url, reason: "按月付租" },
+      { url: rows[3]!.url, reason: "租期半年", caution: "长租先问能否续签" },
+    ],
+  });
+  await using app = await desktop(db);
+  const { button, page } = app;
+  await button("找房报告").click();
+  const body = page.locator(".report-body");
+  await body.getByText("长租先问能否续签").waitFor();
+  assert.equal(await body.getByText(/待核实与取舍|房源库更新/).count(), 0);
+  assert.equal(await body.locator(".caution").count(), 1);
+  assert.equal(await body.locator(".basis").innerText(), brief.caveat);
+  const note = body.locator(".group-note");
+  assert.match(await note.innerText(), /以下 2 套.*确认交房日期/);
+  await button("按月租从低到高").click();
+  await note.waitFor({ state: "detached" });
+  assert.equal(await body.getByText("确认交房日期", { exact: true }).count(), 2);
+  const search = page.getByLabel("搜索报告内房源");
+  await search.fill("确认交房");
+  await note.waitFor();
+  assert.equal(await body.locator(".compare-row").count(), 2);
+  await search.fill(rows[0]!.title);
+  await body.locator(".caution").waitFor();
+  assert.equal(await body.locator(".caution").innerText(), "确认交房日期");
+  await button("下一份报告").click();
+  await body.locator(".basis").filter({ hasText: "确认交房日期" }).waitFor();
+  assert.equal(await body.getByText(/确认交房日期/).count(), 1);
+  assert.equal(await body.locator(".caution, .group-note, .updated").count(), 0);
+});
+
 test("reading a long report preserves its place through navigation, updates and search", async () => {
   using db = new Catalog(":memory:");
   const rows = Array.from({ length: 45 }, (_, i) => ({
@@ -531,6 +587,7 @@ test("reading a long report preserves its place through navigation, updates and 
   await button("找房报告").click();
   await button("报告 #" + archive).click();
   await page.getByText("全部记录", { exact: true }).waitFor();
+  assert.match(await page.locator(".group-note").innerText(), /以下 44 套.*询问租期/);
   const search = page.getByLabel("搜索报告内房源");
   await search.fill("核实车位");
   await button(rows[44]!.title).waitFor();
@@ -545,6 +602,11 @@ test("reading a long report preserves its place through navigation, updates and 
   assert.equal(await page.locator(".compare-row").count(), 40);
   await page.getByRole("button", { name: /显示更多房源/ }).click();
   const body = page.locator(".report-body");
+  assert.equal(await body.getByText(/询问租期/).count(), 1);
+  assert.equal(
+    await body.locator(".compare-row").first().locator(".caution").innerText(),
+    "核实车位",
+  );
   await body.evaluate((el) => {
     el.scrollTop = 1100;
   });

@@ -136,7 +136,9 @@ test(
     assert.equal(db.search().metrics.total, 1);
     const localPage = (await call("search_rentals", { order: "low" })).structuredContent;
     assert.equal(localPage.items.length, 1);
-    const entry = { url: localPage.items[0].url, reason: "预算内", caution: "待确认" };
+    const candidate = schema("publish_report").properties.candidates.items;
+    assert.deepEqual(candidate.required.toSorted(), ["reason", "url"]);
+    const entry = { url: localPage.items[0].url, reason: "预算内" };
     const report = {
       title: "西湖找房",
       summary: "一套可选",
@@ -154,7 +156,14 @@ test(
     );
     const sent = (await call("publish_report", report)).structuredContent;
     assert.equal(sent.count, 1);
-    assert.equal(db.reports(sent.reportId).report?.items[0]?.reason, entry.reason);
+    const saved = db.reports(sent.reportId).report?.items[0];
+    assert.equal(saved?.reason, entry.reason);
+    assert.equal(saved?.caution, null);
+    assert.equal(
+      (await call("publish_report", { ...report, candidates: [{ ...entry, caution: " " }] }))
+        .isError,
+      true,
+    );
     assert.equal(
       (await call("search_rentals", { reportId: sent.reportId })).structuredContent.total,
       1,
