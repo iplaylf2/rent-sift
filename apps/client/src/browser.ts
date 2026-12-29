@@ -1,5 +1,5 @@
 import type { Catalog } from "@rent-sift/catalog";
-import { type Platform, platformFor } from "@rent-sift/platforms";
+import { type Platform, platformFor, platformForLogin } from "@rent-sift/platforms";
 import { type Filters, type Listing, listingsByUrl, matches } from "@rent-sift/rentals";
 import type { BrowserContext, Page } from "patchright";
 
@@ -32,7 +32,8 @@ export class RentalBrowser {
   }
 
   #site(page: Page) {
-    return platformFor(new URL(page.url())) ?? this.#requested.get(page)?.site;
+    const url = new URL(page.url());
+    return platformFor(url) ?? platformForLogin(url) ?? this.#requested.get(page)?.site;
   }
 
   async #start() {
@@ -51,7 +52,7 @@ export class RentalBrowser {
       const page = response.frame().page();
       if (status === 429) {
         const url = new URL(response.url());
-        const site = platformFor(url) ?? this.#site(page);
+        const site = platformFor(url) ?? platformForLogin(url) ?? this.#site(page);
         if (site && (navigation || site.host.test(url.hostname))) {
           const until = retryAt(response.headers()["retry-after"]);
           try {
@@ -117,7 +118,13 @@ export class RentalBrowser {
         throw error;
       });
       const context = await this.#context;
-      for (const tab of context.pages()) {
+      const tabs = context.pages();
+      const pending = tabs.find((tab) => platformForLogin(new URL(tab.url())) === site);
+      if (pending) {
+        await pending.bringToFront();
+        return this.#limit(platform) ?? handoff(platform);
+      }
+      for (const tab of tabs) {
         if (this.#site(tab) !== site) continue;
         const same = this.#requested.get(tab)?.url === target.href || tab.url() === target.href;
         const { report } = await this.#inspect(tab, site, same ? action : "open");

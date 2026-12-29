@@ -8,7 +8,7 @@ export interface Platform {
   host: RegExp;
   city: (url: URL) => string;
   listUrl: (city: string) => string | undefined;
-  login: { entry: string } | { url: (list: URL) => URL };
+  login: { entry: string } | { path: string; url: (list: URL) => URL };
   listPath: RegExp;
   detailPath: RegExp;
   selectors: {
@@ -52,13 +52,16 @@ const shared = {
   hf: "合肥",
 };
 
+const loginPath = "/user/login/";
+
 export const platforms: readonly [Platform, ...Platform[]] = [
   {
     id: "5i5j",
     name: "我爱我家",
     login: {
+      path: loginPath,
       url(list) {
-        const login = new URL("/user/login/", list);
+        const login = new URL(loginPath, list);
         login.searchParams.set("preUrl", list.href);
         return login;
       },
@@ -96,15 +99,27 @@ export const platforms: readonly [Platform, ...Platform[]] = [
   },
 ];
 
-export function matchesList(site: Platform, url: URL) {
+function matchesOrigin(site: Platform, url: URL) {
   return (
     url.protocol === "https:" &&
     !url.port &&
     !url.username &&
     !url.password &&
-    site.host.test(url.hostname) &&
+    site.host.test(url.hostname)
+  );
+}
+
+export function matchesList(site: Platform, url: URL) {
+  return (
+    matchesOrigin(site, url) &&
     site.listPath.test(url.pathname) &&
     !site.detailPath.test(url.pathname)
+  );
+}
+
+export function platformForLogin(url: URL) {
+  return platforms.find(
+    (site) => "path" in site.login && site.login.path === url.pathname && matchesOrigin(site, url),
   );
 }
 

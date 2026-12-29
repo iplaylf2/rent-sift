@@ -195,6 +195,20 @@ test("login does not activate links, forms, ambiguous controls or challenges", a
   assert.deepEqual(requests, [lianjia]);
 });
 
+test("5i5j reuses a login window opened separately without reading or reloading it", async (t) => {
+  const login = "https://bj.5i5j.com/user/login/?preUrl=%2Fsmart%2Fzufang%2F";
+  const { client, context, requests } = await session(t, (route) =>
+    route.fulfill(html('<input type="password">' + otherCards)),
+  );
+  const page = await context.newPage();
+  await page.goto(login);
+  assert.equal((await client.open(woaiwojia, true)).state, "needs_human");
+  assert.equal((await client.open(woaiwojia)).state, "needs_human");
+  assert.deepEqual(requests, [login]);
+  assert.equal(context.pages().length, 1);
+  assert.equal(page.url(), login);
+});
+
 test("5i5j opens the official login page with the requested list as return URL", async (t) => {
   const url = woaiwojia;
   const { client, context, requests } = await session(t, (route) =>
