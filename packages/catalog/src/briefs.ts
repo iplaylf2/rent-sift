@@ -14,6 +14,9 @@ const candidate = type({
 
 export const draft = type({
   "+": "reject",
+  "target?": type("number.integer > 0 & number.safe | 'new'").describe(
+    "默认更新今天最近的找房分析。指定报告编号可继续更新该需求，只有独立需求才传 new",
+  ),
   title: text,
   summary: text.describe("结合用户目标给出结论和下一步建议"),
   caveat: text.describe("交代信息来源、时效和采集限制。所有候选都要核实的事项只在这里写一次"),
@@ -30,6 +33,7 @@ export const capture = type({
 export const receipt = capture.merge({ added: count, saved: count });
 export const heading = type({
   id: count,
+  series: count,
   title: "string",
   created: count,
   kind: "'analysis' | 'capture'",
@@ -47,7 +51,7 @@ export const annotation = type({
 });
 
 export type Archive = {
-  history: (typeof heading.infer)[];
+  history: (typeof heading.infer & { versions: (typeof heading.infer)[] })[];
   report:
     | (typeof heading.infer &
         Omit<typeof content.infer, "capture"> & {

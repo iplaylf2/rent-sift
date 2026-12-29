@@ -173,6 +173,20 @@ test(
       0,
     );
     assert.equal((await call("search_rentals", { page: 0 })).isError, true);
+    const revised = (await call("publish_report", { ...report, title: "西湖找房复核" }))
+      .structuredContent;
+    assert.equal(db.reports().report?.id, revised.reportId);
+    assert.deepEqual(
+      db.reports().history.map((row) => row.versions.map((v) => v.id)),
+      [[sent.reportId]],
+    );
+    await call("publish_report", { ...report, target: "new" });
+    assert.equal(db.reports().history.length, 2);
+    assert.ok(
+      (await call("publish_report", { ...report, target: sent.reportId })).structuredContent
+        .reportId,
+    );
+    assert.equal(db.reports().history[0]?.versions.length, 2);
     child.stdin.end();
   },
 );

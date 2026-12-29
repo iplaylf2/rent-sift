@@ -4,6 +4,7 @@ import {
   ChevronRight,
   ClipboardList,
   FileText,
+  History,
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
@@ -26,10 +27,12 @@ const kinds = ["all", "analysis", "capture"] as const;
 // Reading state belongs to this window. Demo and real reports can have identical IDs.
 export class ReportSession {
   current?: number;
-  kind: keyof typeof labels = "all";
+  live = true;
+  kind: keyof typeof labels = "analysis";
   query = "";
   listTop = 0;
   detail = false;
+  expanded = false;
   positions = new Map<number, Reading>();
 
   position(id: number) {
@@ -39,7 +42,7 @@ export class ReportSession {
   }
 }
 
-function ReportLabel(props: { entry: Entry }) {
+function ReportLabel(props: { entry: Pick<Entry, "kind"> }) {
   return (
     <span class={`report-kind ${props.entry.kind}`}>
       {props.entry.kind === "capture" ? <ClipboardList /> : <FileText />}
@@ -61,26 +64,36 @@ export function Reports(props: {
   const [detail, setDetail] = createSignal(
     session.detail || !!props.id || matchMedia("(min-width: 861px)").matches,
   );
-  const [expanded, setExpanded] = createSignal(false);
+  const [expanded, setExpanded] = createSignal(session.expanded);
+  const [versionsOpen, setVersionsOpen] = createSignal(false);
   const [error, setError] = createSignal("");
   const [deleting, setDeleting] = createSignal<Report>();
   const history = () => archive()?.history ?? [];
   const report = () => archive()?.report;
-  const ids = createMemo(() => new Set(history().map((entry) => entry.id)));
+  const latest = createMemo(() => history().find((entry) => entry.series === report()?.series));
+  const earlier = () => latest()?.id !== report()?.id;
+  const snapshots = createMemo(() => history().flatMap((entry) => [entry, ...entry.versions]));
+  const ids = createMemo(() => new Map(snapshots().map((entry) => [entry.id, entry])));
+  const byId = () => /^#\d+$/.test(query().trim());
   const filtered = createMemo(() => {
     const term = query().trim().toLowerCase();
-    return history().filter(
+    return (byId() ? snapshots() : history()).filter(
       (entry) =>
         (kind() === "all" || kind() === entry.kind) &&
-        (!term ||
-          entry.title.toLowerCase().includes(term) ||
-          String(entry.id) === term.replace(/^#/, "")),
+        (String(entry.id) === term.replace(/^#/, "") ||
+          (!byId() && entry.title.toLowerCase().includes(term))),
     );
   });
-  const index = () => filtered().findIndex((entry) => entry.id === report()?.id);
+  const active = () => (byId() ? report()?.id : latest()?.id);
+  const index = () => filtered().findIndex((entry) => entry.id === active());
   let list: HTMLDivElement | undefined;
   let article: HTMLElement | undefined;
   let request = 0;
+
+  function expand(value: boolean) {
+    session.expanded = value;
+    setExpanded(value);
+  }
 
   function filter(value: string, category: keyof typeof labels) {
     session.query = value;
@@ -95,12 +108,26 @@ export function Reports(props: {
     if (focus) button?.focus({ preventScroll: true });
     button?.scrollIntoView({ block: "nearest" });
   }
-  async function load(id?: number, activate = false) {
+  async function load(id?: number, activate = false, follow = false) {
     const token = ++request;
     try {
       const result = await call("reports", id ? { id } : {});
       if (token !== request) return;
       const first = !archive();
+      const head = result.history.find((entry) => entry.series === result.report?.series);
+      if (follow && head && head.id !== result.report?.id) {
+        void load(head.id);
+        return;
+      }
+      session.live = head?.id === result.report?.id;
+      if (first && !session.current && result.report) {
+        if (result.report.kind === "capture") filter("", "all");
+        else if (result.history.filter((entry) => entry.kind === "analysis").length === 1) {
+          expand(true);
+          setDetail(true);
+          session.detail = true;
+        }
+      }
       const switched = session.current !== result.report?.id;
       if (result.report) session.current = result.report.id;
       else delete session.current;
@@ -121,16 +148,22 @@ export function Reports(props: {
     }
   }
   function reload() {
-    void load(session.current);
+    void load(session.current, false, session.live);
   }
   function open(id: number) {
-    if (!filtered().some((entry) => entry.id === id)) filter("", "all");
+    setVersionsOpen(false);
+    if (
+      !filtered().some(
+        (entry) => entry.id === id || (!byId() && entry.series === ids().get(id)?.series),
+      )
+    )
+      filter("", "all");
     void load(id, true);
   }
   function back() {
     session.detail = false;
     setDetail(false);
-    setExpanded(false);
+    expand(false);
     requestAnimationFrame(() => revealCurrent(true));
   }
   onSettled(() => {
@@ -156,12 +189,15 @@ export function Reports(props: {
   }
   async function remove(entry: Report) {
     const remaining = filtered().filter((other) => other.id !== entry.id);
-    const next = remaining[Math.max(0, index())] ?? remaining.at(-1);
+    const next =
+      (earlier() ? latest() : latest()?.versions[0]) ??
+      remaining[Math.max(0, index())] ??
+      remaining.at(-1);
     try {
       await call("deleteReport", { id: entry.id });
       session.positions.delete(entry.id);
       setDeleting(undefined);
-      if (!next) filter("", "all");
+      if (!next || byId()) filter("", next?.kind ?? "all");
       await load(next?.id);
     } catch (e) {
       setError(errorText(e));
@@ -202,11 +238,7 @@ export function Reports(props: {
                 <div class="index-tools">
                   <div class="spread">
                     <h1>
-                      找房报告{" "}
-                      <span>
-                        {filtered().length !== history().length && filtered().length + " / "}
-                        {history().length}
-                      </span>
+                      找房报告 <span>{filtered().length}</span>
                     </h1>
                     <button
                       type="button"
@@ -267,7 +299,7 @@ export function Reports(props: {
                       <button
                         type="button"
                         class="report-entry"
-                        aria-current={entry().id === current().id ? "true" : undefined}
+                        aria-current={entry().id === active() ? "true" : undefined}
                         onClick={() => open(entry().id)}
                       >
                         <span class="entry-meta">
@@ -281,6 +313,7 @@ export function Reports(props: {
                         <strong>{entry().title}</strong>
                         <span class="entry-info">
                           #{entry().id} · {entry().size} 条房源
+                          {!("versions" in entry()) && " · 历史版本"}
                         </span>
                       </button>
                     )}
@@ -305,41 +338,68 @@ export function Reports(props: {
                     class="icon layout-toggle"
                     aria-label={expanded() ? "展开报告列表" : "收起报告列表"}
                     title={expanded() ? "展开报告列表" : "收起报告列表"}
-                    onClick={() => setExpanded(!expanded())}
+                    onClick={() => expand(!expanded())}
                   >
                     {expanded() ? <PanelLeftOpen /> : <PanelLeftClose />}
                   </button>
-                  <ReportLabel entry={current()} />
+                  <Show when={earlier()} fallback={<ReportLabel entry={current()} />}>
+                    <button type="button" class="subtle latest" onClick={() => open(latest()!.id)}>
+                      回到最新版
+                    </button>
+                  </Show>
                   <span class="report-number">#{current().id}</span>
                   <time>
                     {new Date(current().created).getFullYear()}/{date(current().created)}
                   </time>
                   <div class="report-actions">
+                    <Show when={latest()?.versions.length}>
+                      <button
+                        type="button"
+                        class="versions"
+                        aria-label="历史版本"
+                        title="历史版本"
+                        onClick={() => setVersionsOpen(true)}
+                      >
+                        <History />
+                        <span>历史版本</span>
+                      </button>
+                    </Show>
                     <button
                       type="button"
-                      class="icon"
-                      aria-label="上一份报告"
-                      title="上一份报告"
-                      disabled={index() <= 0}
-                      onClick={() => open(filtered()[index() - 1]!.id)}
+                      class="icon reader-refresh"
+                      aria-label="刷新报告"
+                      title="刷新报告"
+                      onClick={reload}
                     >
-                      <ChevronLeft />
+                      <RefreshCw />
                     </button>
-                    <button
-                      type="button"
-                      class="icon"
-                      aria-label="下一份报告"
-                      title="下一份报告"
-                      disabled={index() < 0 || index() >= filtered().length - 1}
-                      onClick={() => open(filtered()[index() + 1]!.id)}
-                    >
-                      <ChevronRight />
-                    </button>
+                    <Show when={filtered().length > 1}>
+                      <button
+                        type="button"
+                        class="icon"
+                        aria-label="上一份报告"
+                        title="上一份报告"
+                        disabled={index() <= 0}
+                        onClick={() => open(filtered()[index() - 1]!.id)}
+                      >
+                        <ChevronLeft />
+                      </button>
+                      <button
+                        type="button"
+                        class="icon"
+                        aria-label="下一份报告"
+                        title="下一份报告"
+                        disabled={index() < 0 || index() >= filtered().length - 1}
+                        onClick={() => open(filtered()[index() + 1]!.id)}
+                      >
+                        <ChevronRight />
+                      </button>
+                    </Show>
                     <button
                       type="button"
                       class="icon delete-report"
-                      aria-label="删除报告"
-                      title="删除报告"
+                      aria-label={latest()?.versions.length ? "删除此版本" : "删除报告"}
+                      title={latest()?.versions.length ? "删除此版本" : "删除报告"}
                       onClick={() => setDeleting(current())}
                     >
                       <Trash2 />
@@ -364,16 +424,48 @@ export function Reports(props: {
           )}
         </Show>
       </Show>
+      <Show when={versionsOpen() && latest()}>
+        {(head) => (
+          <Dialog title="历史版本" onClose={() => setVersionsOpen(false)}>
+            <div class="version-list">
+              <For each={[head(), ...head().versions]}>
+                {(item) => (
+                  <button
+                    type="button"
+                    class="report-entry"
+                    aria-current={item.id === report()?.id ? "true" : undefined}
+                    onClick={() => open(item.id)}
+                  >
+                    <span class="entry-info">
+                      {item.id === head().id && "最新版 · "}
+                      {date(item.created)} · #{item.id} · {item.size} 条房源
+                    </span>
+                    <strong>{item.title}</strong>
+                  </button>
+                )}
+              </For>
+            </div>
+          </Dialog>
+        )}
+      </Show>
       <Show when={deleting()} keyed>
         {(item) => (
-          <Dialog title="删除报告" onClose={() => setDeleting(undefined)}>
-            <p>删除「{item.title}」后无法恢复。房源、收藏和租金记录都会保留。</p>
+          <Dialog
+            title={latest()?.versions.length ? "删除此版本" : "删除报告"}
+            onClose={() => setDeleting(undefined)}
+          >
+            <p>
+              删除「{item.title}」后无法恢复。
+              {latest()?.versions.length
+                ? "其他版本和房源都会保留。"
+                : "房源、收藏和租金记录都会保留。"}
+            </p>
             <div class="actions">
               <button type="button" onClick={() => setDeleting(undefined)}>
                 取消
               </button>
               <button type="button" class="danger" onClick={() => void remove(item)}>
-                确认删除报告
+                {latest()?.versions.length ? "确认删除此版本" : "确认删除报告"}
               </button>
             </div>
           </Dialog>

@@ -148,7 +148,7 @@ serveStdio(() => {
     "publish_report",
     {
       description:
-        "将找房分析保存到用户的 Rent Sift 桌面「找房报告」。一次提交结论、限制和有序候选，仅引用已入库的房源。勿包含凭据或联系方式。",
+        "同一找房需求只在分析完成后发布一份完整报告。后续补充时提交更新后的全文，旧版保留。不要把采集明细、进度或初筛另发成报告。仅引用库内房源，勿包含凭据或联系方式。",
       inputSchema: draft,
       annotations: { openWorldHint: false, destructiveHint: false },
     },

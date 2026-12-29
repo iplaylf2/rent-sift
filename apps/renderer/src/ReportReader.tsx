@@ -309,7 +309,7 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
 
 export function ReportReader(
   props: ReaderProps & {
-    ids: Set<number>;
+    ids: ReadonlyMap<number, Pick<Report, "size" | "series">>;
     open: (id: number) => void;
   },
 ) {
@@ -345,10 +345,14 @@ export function ReportReader(
           <For each={props.report.summary.split(/(报告\s*#\d+)/g)}>
             {(text) => {
               const id = Number(text.match(/^报告\s*#(\d+)$/)?.[1]);
+              const reference = () => props.ids.get(id);
               return (
                 <Show when={id !== props.report.id && props.ids.has(id)} fallback={text}>
                   <button type="button" class="report-reference" onClick={() => props.open(id)}>
-                    {text}
+                    {reference()?.series === props.report.series &&
+                    reference()!.size > props.report.size
+                      ? `${reference()!.size} 套房源明细`
+                      : text}
                   </button>
                 </Show>
               );

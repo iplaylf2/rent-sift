@@ -190,6 +190,22 @@ main.shell:has(.reports) {
   margin-left: auto;
   gap: 3px;
 }
+.report-actions .versions {
+  display: inline-flex;
+  gap: 6px;
+  height: 32px;
+  padding: 0 9px;
+  color: #605d80;
+  font-size: 13px;
+}
+.version-list {
+  margin-top: 16px;
+  max-height: 65dvh;
+  overflow: auto;
+}
+.report-actions .reader-refresh {
+  display: none;
+}
 .report-actions .delete-report {
   margin-left: 12px;
 }
@@ -439,6 +455,9 @@ main.shell:has(.reports) {
   color: #995200;
 }
 @media (min-width: 861px) {
+  [data-expanded] .reader-refresh {
+    display: inline-flex;
+  }
   [data-expanded] .report-index {
     display: none;
   }
@@ -467,6 +486,9 @@ main.shell:has(.reports) {
   }
 }
 @media (max-width: 860px) {
+  .report-actions .reader-refresh {
+    display: inline-flex;
+  }
   .reports {
     padding: 12px 0;
   }
@@ -496,6 +518,18 @@ main.shell:has(.reports) {
   }
 }
 @media (max-width: 620px) {
+  .report-actions .versions span,
+  .report-bar:has(.versions) .report-kind {
+    display: none;
+  }
+  .report-actions .versions {
+    padding: 0;
+    width: 32px;
+    justify-content: center;
+  }
+  .report-bar:has(.versions) .report-number {
+    display: none;
+  }
   .report-bar time {
     display: none;
   }

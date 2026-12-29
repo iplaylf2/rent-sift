@@ -500,6 +500,63 @@ test("a saved collection opens its report and a later analysis can be read and a
   assert.deepEqual(requests, ["https://hz.5i5j.com/zufang/"]);
 });
 
+test("one report opens directly, follows updates and keeps earlier evidence accessible", async () => {
+  using db = new Catalog(":memory:");
+  const extra = { ...listing, url: listing.url + "2", title: "另一套" };
+  db.save([listing, extra]);
+  const brief = {
+    title: "第一轮",
+    summary: "筛选中",
+    caveat: "挂牌条件",
+    candidates: [{ url: listing.url, reason: "小两居" }],
+  };
+  db.publish(brief);
+  const detail = db.publish({
+    ...brief,
+    title: "核对记录",
+    candidates: [...brief.candidates, { url: extra.url, reason: "起租晚" }],
+  });
+  const main = db.publish({
+    ...brief,
+    title: "约看建议",
+    summary: "优先第一套，其余见报告 #" + detail + "。",
+  });
+  await using app = await desktop(db);
+  const { button, page } = app;
+  await button("找房报告").click();
+  const heading = page.locator(".findings h2");
+  await page.getByRole("heading", { name: "约看建议" }).waitFor();
+  assert.ok(await page.getByRole("complementary", { name: "报告列表" }).isHidden());
+  assert.equal(await page.locator(".report-entry").count(), 1);
+  await button("2 套房源明细").click();
+  await page.getByRole("heading", { name: "核对记录" }).waitFor();
+  await page.setViewportSize({ width: 320, height: 760 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  db.publish({ ...brief, title: "补充费用" });
+  await button("刷新报告").click();
+  await button("历史版本").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText("补充费用").waitFor();
+  assert.equal(await dialog.locator(".report-entry").count(), 4);
+  assert.equal(await heading.innerText(), "核对记录");
+  await dialog.getByText("第一轮").click();
+  await page.getByRole("heading", { name: "第一轮" }).waitFor();
+  await button("回到最新版").click();
+  await page.getByRole("heading", { name: "补充费用" }).waitFor();
+  db.publish({ ...brief, title: "再核对" });
+  await button("刷新报告").click();
+  await page.getByRole("heading", { name: "再核对" }).waitFor();
+  await button("报告列表").click();
+  const search = page.getByLabel("搜索报告", { exact: true });
+  await search.fill("#" + main);
+  await page.getByText("约看建议", { exact: true }).click();
+  await button("删除此版本").click();
+  await button("确认删除此版本").click();
+  await page.getByRole("heading", { name: "再核对" }).waitFor();
+  assert.equal(db.reports().history.length, 1);
+  assert.equal(db.reports().history[0]?.versions.length, 3);
+});
+
 test("report notes appear once at the scope they apply to", async () => {
   using db = new Catalog(":memory:");
   const rows = [3300, 3500, 3400, 3600].map((monthlyRent, i) => ({
@@ -522,6 +579,7 @@ test("report notes appear once at the scope they apply to", async () => {
   db.publish(brief);
   db.publish({
     ...brief,
+    target: "new",
     title: "租期对比",
     candidates: [
       brief.candidates[0]!,
@@ -576,6 +634,7 @@ test("reading a long report preserves its place through navigation, updates and 
     })),
   });
   const brief = {
+    target: "new" as const,
     title: "同名报告",
     summary: "完整对比见报告 #" + archive + "。报告 #999 已删除。",
     caveat: "先确认交房时间",
@@ -649,7 +708,13 @@ test("a compact window opens the directory first and returns to its selected rep
   using db = new Catalog(":memory:");
   const title = "居住条件与地铁换乘方案".repeat(4);
   for (let i = 1; i <= 10; i++)
-    db.publish({ title: title + i, summary: "小区" + i, caveat: "待确认", candidates: [] });
+    db.publish({
+      target: "new",
+      title: title + i,
+      summary: "小区" + i,
+      caveat: "待确认",
+      candidates: [],
+    });
   await using app = await desktop(db);
   const { button, page } = app;
   await page.setViewportSize({ width: 375, height: 760 });

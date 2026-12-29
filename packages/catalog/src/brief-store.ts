@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { annotation, type Archive, content, heading, receipt } from "./briefs.ts";
+import { annotation, type Archive, content, type draft, heading, receipt } from "./briefs.ts";
 import { savedListing } from "./report.ts";
 
 // Additive to the v3 catalog so a running desktop and a newly started MCP can share it.
@@ -17,7 +17,42 @@ export const tables = `
     PRIMARY KEY(briefId, url)
   ) STRICT;
   CREATE INDEX IF NOT EXISTS by_url ON brief_item(url);
+  CREATE TABLE IF NOT EXISTS brief_revision (
+    briefId INTEGER PRIMARY KEY REFERENCES brief(id) ON DELETE CASCADE,
+    series INTEGER NOT NULL
+  ) STRICT;
 `;
+
+export function hasRevisions(db: DatabaseSync) {
+  return !!db
+    .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='brief_revision'")
+    .get();
+}
+
+export function publishBrief(db: DatabaseSync, input: typeof draft.infer) {
+  const { target } = input;
+  if (target === "new") return writeBrief(db, input);
+  const day = new Date();
+  const lookup =
+    target !== undefined
+      ? { where: "b.id=?", args: [target] }
+      : {
+          where: "b.created>=? AND b.created<?",
+          args: [day.setHours(0, 0, 0, 0), day.setHours(24, 0, 0, 0)],
+        };
+  const previous = db
+    .prepare(`SELECT COALESCE(r.series,b.id) AS series
+    FROM brief b LEFT JOIN brief_revision r ON r.briefId=b.id
+    WHERE b.capture IS NULL AND ${lookup.where}
+    ORDER BY b.id DESC LIMIT 1`)
+    .get(...lookup.args);
+  if (target !== undefined && !previous) throw new Error("找不到要更新的找房分析。");
+  const id = writeBrief(db, input);
+  // AUTOINCREMENT keeps the series key unique even if its first snapshot is deleted.
+  if (previous)
+    db.prepare("INSERT INTO brief_revision(briefId,series) VALUES (?,?)").run(id, previous.series!);
+  return id;
+}
 
 export function writeBrief(
   db: DatabaseSync,
@@ -53,14 +88,25 @@ export function writeBrief(
 }
 
 export function readBrief(db: DatabaseSync, id?: number): Archive {
-  const history = heading.array().assert(
+  const linked = hasRevisions(db);
+  const snapshots = heading.array().assert(
     db
-      .prepare(`SELECT id,title,created,size,
+      .prepare(`SELECT id,title,created,size,${linked ? "COALESCE(r.series,b.id)" : "b.id"} AS series,
       CASE WHEN capture IS NULL THEN 'analysis' ELSE 'capture' END AS kind
-      FROM brief ORDER BY id DESC`)
+      FROM brief b ${linked ? "LEFT JOIN brief_revision r ON r.briefId=b.id" : ""} ORDER BY id DESC`)
       .all(),
   );
-  const current = history.find((row) => row.id === id) ?? history[0];
+  const groups = new Map<number, Archive["history"][number]>();
+  for (const row of snapshots) {
+    const latest = groups.get(row.series);
+    if (latest) latest.versions.push(row);
+    else groups.set(row.series, { ...row, versions: [] });
+  }
+  const history = [...groups.values()];
+  const current =
+    snapshots.find((row) => row.id === id) ??
+    snapshots.find((row) => row.kind === "analysis") ??
+    snapshots[0];
   if (!current) return { history, report: null };
   const {
     summary,

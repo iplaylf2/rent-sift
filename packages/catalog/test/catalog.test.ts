@@ -179,7 +179,7 @@ test("reports survive upgrades and repricing, link to current favorites and hono
   }
   {
     using old = new DatabaseSync(path);
-    old.exec("DROP TABLE brief_item; DROP TABLE brief");
+    old.exec("DROP TABLE brief_revision; DROP TABLE brief_item; DROP TABLE brief");
   }
   const analysis = {
     title: "先看西苑",
@@ -227,4 +227,59 @@ test("reports survive upgrades and repricing, link to current favorites and hono
   assert.equal(db.reports().report, null);
   assert.equal(db.history(first.url).length, 2);
   assert.equal(db.search({ starred: true }).metrics.total, 1);
+});
+
+test("daily analyses keep immutable versions, independent reports and capture receipts", () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-archive-"));
+  const path = join(dir.path, "catalog.sqlite3");
+  const item = listing(1, 3100);
+  const draft = {
+    title: "整租对比",
+    summary: "先看一套",
+    caveat: "挂牌价",
+    candidates: [{ url: item.url, reason: "预算内" }],
+  };
+  let yesterday: number;
+  {
+    using old = new Catalog(path);
+    old.save([item]);
+    yesterday = old.publish(draft);
+    using raw = new DatabaseSync(path);
+    raw.exec("DROP TABLE brief_revision");
+    raw.prepare("UPDATE brief SET created=?").run(new Date().setHours(0, 0, 0, 0) - 1);
+    using reader = new Catalog(path, { readOnly: true });
+    assert.equal(reader.reports().report?.id, yesterday);
+  }
+  using db = new Catalog(path);
+  const first = db.publish(draft);
+  assert.equal(db.reports().history.length, 2);
+  const capture = db.saveCapture(new Map([[item.url, { ...item, monthlyRent: 3300 }]]), {
+    filters: {},
+    pages: [],
+    matched: 1,
+    duplicates: 0,
+    readMs: 0,
+  });
+  assert.equal(db.reports().report?.id, first);
+  assert.throws(() => db.publish({ ...draft, target: capture.reportId }), /找不到/);
+  assert.throws(() => db.publish({ ...draft, target: 99999 }), /找不到/);
+  const second = db.publish({ ...draft, title: "已复核" });
+  const other = db.publish({ ...draft, target: "new" });
+  const final = db.publish({ ...draft, target: first, title: "已更新" });
+  const archive = db.reports();
+  assert.deepEqual(
+    archive.history.map((row) => row.id),
+    [final, other, capture.reportId, yesterday],
+  );
+  assert.deepEqual(
+    archive.history[0]?.versions.map((row) => row.id),
+    [second, first],
+  );
+  assert.equal(archive.report?.items[0]?.rent, 3300);
+  assert.equal(db.reports(first).report?.items[0]?.rent, 3100);
+  db.deleteReport(first);
+  assert.equal(db.reports().history[0]?.versions[0]?.id, second);
+  db.deleteReport(final);
+  assert.ok(db.reports().history.some((row) => row.id === second));
+  assert.equal(db.search({ reportId: second }).metrics.total, 1);
 });

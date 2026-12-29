@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { type Listing, listingsByUrl, type Preferences, preferences } from "@rent-sift/rentals";
 
-import { readBrief, tables, writeBrief } from "./brief-store.ts";
+import { hasRevisions, publishBrief, readBrief, tables, writeBrief } from "./brief-store.ts";
 import { type capture, draft } from "./briefs.ts";
 import * as rows from "./report.ts";
 
@@ -87,7 +87,7 @@ export class Catalog {
     });
     try {
       this.#initialize(readOnly && !memory);
-      if (!readOnly && !this.#hasReports())
+      if (!readOnly && (!this.#hasReports() || !hasRevisions(this.#db)))
         this.#transaction("BEGIN IMMEDIATE", () => this.#db.exec(tables));
       if (readOnly && memory) this.#db.exec("PRAGMA query_only=ON");
     } catch (error) {
@@ -258,7 +258,7 @@ export class Catalog {
   }
 
   publish(input: typeof draft.infer) {
-    return this.#transaction("BEGIN IMMEDIATE", () => writeBrief(this.#db, draft.assert(input)));
+    return this.#transaction("BEGIN IMMEDIATE", () => publishBrief(this.#db, draft.assert(input)));
   }
 
   reports(id?: number) {
