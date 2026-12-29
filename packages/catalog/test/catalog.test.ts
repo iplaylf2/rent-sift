@@ -165,3 +165,63 @@ test(
     assert.equal(db.search().metrics.total, writers.length);
   },
 );
+
+test("reports survive upgrades and repricing, link to current favorites and honor removals", () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-archive-"));
+  const path = join(dir.path, "catalog.sqlite3");
+  const first = listing(1, 3300);
+  const second = listing(2, 3500);
+  {
+    using db = new Catalog(path);
+    db.save([first, second], 10);
+    db.setPreferences({ filters: { city: "杭州" } });
+    db.star(first.url, true);
+  }
+  {
+    using old = new DatabaseSync(path);
+    old.exec("DROP TABLE brief_item; DROP TABLE brief");
+  }
+  const analysis = {
+    title: "先看西苑",
+    summary: "第二套更近",
+    caveat: "通勤未核实",
+    candidates: [second, first].map(({ url }) => ({ url, reason: "近车站", caution: "核实朝向" })),
+  };
+  using db = new Catalog(path);
+  assert.throws(
+    () =>
+      db.publish({ ...analysis, candidates: [...analysis.candidates, analysis.candidates[0]!] }),
+    /重复/,
+  );
+  assert.throws(
+    () =>
+      db.publish({
+        ...analysis,
+        candidates: [
+          ...analysis.candidates,
+          { url: listing(3, 3000).url, reason: "未知", caution: "未知" },
+        ],
+      }),
+    /不在房源库/,
+  );
+  assert.equal(db.reports().history.length, 0);
+  const id = db.publish(analysis);
+  db.save([listing(1, 3000)], 20);
+  using other = new Catalog(path);
+  const report = other.reports().report!;
+  assert.equal(report.id, id);
+  assert.deepEqual(
+    report.items.map((i) => [i.listing.url, i.rent, i.listing.monthlyRent, i.listing.starred]),
+    [
+      [second.url, 3500, 3500, 0],
+      [first.url, 3300, 3000, 1],
+    ],
+  );
+  assert.equal(other.getPreferences()?.filters.city, "杭州");
+  other.remove(second.url);
+  assert.equal(db.reports(id).report?.items.length, 1);
+  other.deleteReport(id);
+  assert.equal(db.reports().report, null);
+  assert.equal(db.history(first.url).length, 2);
+  assert.equal(db.search({ starred: true }).metrics.total, 1);
+});

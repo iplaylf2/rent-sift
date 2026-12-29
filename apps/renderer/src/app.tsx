@@ -7,6 +7,7 @@ import {
   ChevronRight,
   CirclePlus,
   Database,
+  FileText,
   Heart,
   House,
   LayoutGrid,
@@ -17,7 +18,6 @@ import {
   SlidersHorizontal,
   TrendingDown,
 } from "@lucide/solid";
-import { platforms } from "@rent-sift/platforms";
 import { render } from "@solidjs/web";
 import {
   createDeferred,
@@ -45,6 +45,7 @@ import {
 import { Details } from "./Dialogs.tsx";
 import { Change, CityArt, Overview } from "./Overview.tsx";
 import { PreferenceEditor } from "./PreferenceEditor.tsx";
+import { Reports } from "./Reports.tsx";
 
 const tabs = {
   all: { name: "全部房源", icon: LayoutGrid },
@@ -76,6 +77,7 @@ function Select(props: {
 
 function App() {
   const [query, setQuery] = createSignal<Query>({});
+  const [reports, setReports] = createSignal<"latest" | number>();
   const [selected, setSelected] = createSignal<SavedListing>();
   const [dialog, setDialog] = createSignal<"capture" | "preferences">();
   const [error, setError] = createSignal("");
@@ -103,6 +105,7 @@ function App() {
     try {
       await call("demo", { enabled });
       setError("");
+      setReports(undefined);
       setQuery({});
     } catch (e) {
       setError(errorText(e));
@@ -135,22 +138,32 @@ function App() {
               {([key, { name, icon: Icon }]) => (
                 <button
                   type="button"
-                  class={mode() === key ? "active" : ""}
-                  aria-pressed={mode() === key ? "true" : "false"}
-                  onClick={() =>
+                  class={!reports() && mode() === key ? "active" : ""}
+                  aria-pressed={!reports() && mode() === key ? "true" : "false"}
+                  onClick={() => {
+                    setReports(undefined);
                     setQuery((current) => ({
                       ...current,
                       page: 1,
                       starred: key === "starred",
                       reduced: key === "reduced",
-                    }))
-                  }
+                    }));
+                  }}
                 >
                   <Icon />
                   {name}
                 </button>
               )}
             </For>
+            <button
+              type="button"
+              class={reports() ? "active" : ""}
+              aria-pressed={reports() ? "true" : "false"}
+              onClick={() => setReports("latest")}
+            >
+              <FileText />
+              找房报告
+            </button>
           </nav>
           <div class="tools">
             {report().demo ? (
@@ -163,7 +176,7 @@ function App() {
                   <SlidersHorizontal />
                   找房偏好
                 </button>
-                {report().cities.length > 0 && (
+                {(report().cities.length > 0 || reports()) && (
                   <button type="button" class="primary" onClick={add}>
                     <Plus />
                     采集房源
@@ -183,7 +196,16 @@ function App() {
             </button>
           </p>
         )}
-        {report().cities.length === 0 ? (
+        <Show when={reports()} keyed>
+          {(current) => (
+            <Reports
+              id={typeof current === "number" ? current : undefined}
+              demo={report().demo}
+              refreshCatalog={reload}
+            />
+          )}
+        </Show>
+        {reports() ? null : report().cities.length === 0 ? (
           <section class="welcome box">
             <CityArt />
             <div>
@@ -236,8 +258,8 @@ function App() {
                   onChange={(platform) => filter("platform", platform || undefined)}
                 >
                   <option value="">全部平台</option>
-                  <For each={platforms}>
-                    {(site) => <option value={site.id}>{site.name}</option>}
+                  <For each={report().platforms}>
+                    {(id) => <option value={id}>{platformName(id)}</option>}
                   </For>
                 </Select>
                 <label class="budget">
@@ -401,7 +423,15 @@ function App() {
         <PreferenceEditor preferences={report().preferences} onClose={dismiss} refresh={reload} />
       </Show>
       <Show when={dialog() === "capture"}>
-        <Capture preferences={report().preferences} onClose={dismiss} refresh={reload} />
+        <Capture
+          showReport={(id) => {
+            dismiss();
+            setReports(id);
+          }}
+          preferences={report().preferences}
+          onClose={dismiss}
+          refresh={reload}
+        />
       </Show>
       <Show when={selected()} keyed>
         {(item) => (

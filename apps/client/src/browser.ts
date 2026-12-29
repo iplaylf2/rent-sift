@@ -214,6 +214,7 @@ export class RentalBrowser {
 
   async collect(filters: Filters, save = false) {
     const context = await this.#context;
+    const start = performance.now();
     const pages = [];
     const items: Listing[] = [];
     for (const page of context?.pages() ?? []) {
@@ -226,14 +227,21 @@ export class RentalBrowser {
     }
     if (!pages.length) throw new Error("请先打开租房列表。");
     const listings = listingsByUrl(items);
+    const duplicates = items.length - listings.size;
     for (const [url, item] of listings) {
       if (!matches(item, filters)) listings.delete(url);
     }
-    return {
+    const stats = {
+      filters,
       pages,
-      listings: [...listings.values()],
-      saved: save ? this.#catalog().save(listings) : 0,
+      duplicates,
+      matched: listings.size,
+      readMs: Math.round(performance.now() - start),
     };
+    const storage = save
+      ? this.#catalog().saveCapture(listings, stats)
+      : { saved: 0, added: 0, reportId: null };
+    return { ...stats, ...storage, listings: [...listings.values()] };
   }
 
   async close() {

@@ -55,5 +55,16 @@ export function createDemo() {
     demo.save([item], seen);
     if (i % 4 === 1) demo.star(item.url, true);
   });
+  const picks = demo.search({ rentalType: "整租", bedrooms: 2, order: "low" }).items.slice(0, 3);
+  demo.publish({
+    title: "杭州整租两居 · 月租与通勤对比",
+    summary: "先比较这三套月租较低的两居。看房前可以先确认起租时间，再估算工作日的门到门通勤。",
+    caveat: "示例房源均为合成数据。挂牌月租不包含物业费和通勤费用。",
+    candidates: picks.map((item) => ({
+      url: item.url,
+      reason: item.details,
+      caution: "确认入住日期和到地铁站的实际步行时间。",
+    })),
+  });
   return demo;
 }

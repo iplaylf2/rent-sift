@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/catalog.ts",
+    "./briefs": "./src/briefs.ts",
     "./report": "./src/report.ts"
   },
   "dependencies": {

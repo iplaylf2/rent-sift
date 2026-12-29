@@ -6,6 +6,8 @@ import { isDeepStrictEqual } from "node:util";
 
 import { type Listing, listingsByUrl, type Preferences, preferences } from "@rent-sift/rentals";
 
+import { readBrief, tables, writeBrief } from "./brief-store.ts";
+import { type capture, draft } from "./briefs.ts";
 import * as rows from "./report.ts";
 
 export function dataDirectory() {
@@ -85,11 +87,19 @@ export class Catalog {
     });
     try {
       this.#initialize(readOnly && !memory);
+      if (!readOnly && !this.#hasReports())
+        this.#transaction("BEGIN IMMEDIATE", () => this.#db.exec(tables));
       if (readOnly && memory) this.#db.exec("PRAGMA query_only=ON");
     } catch (error) {
       this.#db.close();
       throw error;
     }
+  }
+
+  #hasReports() {
+    return !!this.#db
+      .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='brief_item'")
+      .get();
   }
 
   #initialized() {
@@ -185,33 +195,79 @@ export class Catalog {
   save(listings: Listing[] | ReadonlyMap<string, Listing>, seen = Date.now()) {
     const batch = Array.isArray(listings) ? listingsByUrl(listings) : listings;
     if (!batch.size) return 0;
-    return this.#transaction("BEGIN IMMEDIATE", () => {
-      const upsert = this.#db.prepare(`
+    return this.#transaction("BEGIN IMMEDIATE", () => this.#upsert(batch, seen).length);
+  }
+
+  #upsert(batch: ReadonlyMap<string, Listing>, seen: number) {
+    const upsert = this.#db.prepare(`
         INSERT INTO listing(url, platform, city, title, details, monthlyRent, rentalType, bedrooms, firstSeen, lastSeen)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(url) DO UPDATE SET city=excluded.city, title=excluded.title, details=excluded.details,
           rentalType=excluded.rentalType, bedrooms=excluded.bedrooms,
           monthlyRent=excluded.monthlyRent, lastSeen=excluded.lastSeen
         WHERE excluded.lastSeen >= listing.lastSeen`);
-      let saved = 0;
-      for (const item of batch.values()) {
-        saved += Number(
-          upsert.run(
-            item.url,
-            item.platform,
-            item.city,
-            item.title,
-            item.details,
-            item.monthlyRent,
-            item.rentalType,
-            item.bedrooms,
-            seen,
-            seen,
-          ).changes,
-        );
-      }
-      return saved;
+    const saved: Listing[] = [];
+    for (const item of batch.values()) {
+      if (
+        upsert.run(
+          item.url,
+          item.platform,
+          item.city,
+          item.title,
+          item.details,
+          item.monthlyRent,
+          item.rentalType,
+          item.bedrooms,
+          seen,
+          seen,
+        ).changes
+      )
+        saved.push(item);
+    }
+    return saved;
+  }
+
+  saveCapture(batch: ReadonlyMap<string, Listing>, stats: typeof capture.infer) {
+    return this.#transaction("BEGIN IMMEDIATE", () => {
+      const existing = this.#db
+        .prepare("SELECT count(*) AS n FROM json_each(?) WHERE value IN (SELECT url FROM listing)")
+        .get(JSON.stringify([...batch.keys()]))!;
+      const entries = this.#upsert(batch, Date.now());
+      const saved = entries.length;
+      const added = batch.size - Number(existing.n);
+      const title = [
+        stats.filters.city,
+        stats.filters.rentalType,
+        stats.filters.bedrooms && `${stats.filters.bedrooms} 居室`,
+        "列表采集",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      const reportId = writeBrief(
+        this.#db,
+        {
+          title,
+          summary: `保存 ${saved} 套，其中新增 ${added} 套，更新 ${saved - added} 套。`,
+          caveat: "仅采集本次已打开列表中的房源。看房时间与入住时间需分别核实。",
+          candidates: entries,
+        },
+        { ...stats, saved, added },
+      );
+      return { reportId, saved, added };
     });
+  }
+
+  publish(input: typeof draft.infer) {
+    return this.#transaction("BEGIN IMMEDIATE", () => writeBrief(this.#db, draft.assert(input)));
+  }
+
+  reports(id?: number) {
+    if (!this.#hasReports()) return { history: [], report: null };
+    return this.#transaction("BEGIN", () => readBrief(this.#db, id));
+  }
+
+  deleteReport(id: number) {
+    this.#db.prepare("DELETE FROM brief WHERE id=?").run(id);
   }
 
   star(url: string, starred: boolean) {
@@ -248,6 +304,12 @@ export class Catalog {
     if (query.maxRent !== undefined) {
       conditions.push("monthlyRent <= ?");
       values.push(query.maxRent);
+    }
+    if (query.reportId !== undefined) {
+      if (this.#hasReports()) {
+        conditions.push("url IN (SELECT url FROM brief_item WHERE briefId = ?)");
+        values.push(query.reportId);
+      } else conditions.push("0");
     }
     if (query.starred) conditions.push("starred = 1");
     if (query.reduced) conditions.push("monthlyRent < previousRent");
@@ -303,7 +365,11 @@ export class Catalog {
         .prepare("SELECT DISTINCT city FROM listing ORDER BY city")
         .all()
         .map((row) => String(row.city));
-      return { ...stats, items, cities, page, pageCount };
+      const platforms = this.#db
+        .prepare("SELECT DISTINCT platform FROM listing ORDER BY platform")
+        .all()
+        .map((row) => String(row.platform));
+      return { ...stats, items, cities, platforms, page, pageCount };
     });
   }
 

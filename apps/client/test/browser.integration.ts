@@ -302,3 +302,45 @@ test("status reports visible account controls without navigation or private deta
   assert.equal((await client.status()).tabs.length, 1);
   assert.deepEqual(requests, [lianjia, woaiwojia]);
 });
+
+test("one capture reads five loaded lists, records deduplication and never navigates", async (t) => {
+  const { db, client, context, requests } = await session(t, (route) => {
+    const page = Number(
+      route
+        .request()
+        .url()
+        .match(/pg(\d+)/)?.[1],
+    );
+    const rows = Array.from({ length: 30 }, (_, i) => {
+      const id = i === 0 ? 0 : page * 30 + i;
+      return `<div class="content__list--item--main">
+        <p class="content__list--item--title"><a href="/zufang/S${id}.html">整租·晴园${id} 两室一厅</a></p>
+        <p class="content__list--item-price">${i === 1 ? 4000 : 3000}元/月</p></div>`;
+    }).join("");
+    return route.fulfill(html(rows));
+  });
+  const urls = [1, 2, 3, 4, 5].map((page) => `https://hz.lianjia.com/zufang/pg${page}/`);
+  await client.open(urls[0]!);
+  for (const url of urls.slice(1)) await (await context.newPage()).goto(url);
+  const filters = { maxRent: 3500 };
+  const preview = await client.collect(filters);
+  assert.equal(preview.reportId, null);
+  assert.equal(db.reports().history.length, 0);
+  const { listings, ...summary } = await client.collect(filters, true);
+  assert.equal(summary.pages.length, 5);
+  assert.equal(summary.duplicates, 4);
+  assert.equal(summary.matched, 141);
+  assert.equal(summary.saved, 141);
+  assert.equal(summary.added, 141);
+  assert.equal(listings.length, 141);
+  assert(summary.reportId);
+  assert(!JSON.stringify(summary).includes("晴园"));
+  const repeat = await client.collect(filters, true);
+  assert.equal(repeat.added, 0);
+  assert.equal(repeat.saved, 141);
+  assert.equal(db.search({ reportId: summary.reportId }).metrics.total, 141);
+  assert.equal(db.reports().history.length, 2);
+  assert.equal(db.reports().report?.capture?.added, 0);
+  assert.equal(db.reports(summary.reportId).report?.capture?.added, 141);
+  assert.deepEqual(requests, urls);
+});

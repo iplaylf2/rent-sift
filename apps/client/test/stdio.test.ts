@@ -51,6 +51,7 @@ test(
     const collect = schema("collect_rentals");
     assert.equal(collect.additionalProperties, false);
     assert.equal(collect.properties.save.default, true);
+    assert.equal(collect.properties.includeListings.default, false);
     assert.equal(collect.properties.usePreferences.default, true);
     assert.equal(collect.properties.bedrooms.type, "integer");
     const open = schema("open_rentals");
@@ -58,6 +59,7 @@ test(
     assert.equal(open.properties.url.format, "uri");
     assert.deepEqual(open.required, ["url"]);
     const call = (name: string, args = {}) => request("tools/call", { name, arguments: args });
+    assert.equal((await call("browser_status")).structuredContent.mode, "idle");
     const sites = (await call("list_platforms")).structuredContent;
     assert.equal(sites.city, null);
     assert.ok(sites.platforms.some((site: { example?: string }) => site.example));
@@ -132,6 +134,36 @@ test(
     await call("set_preferences", { preferences: null });
     assert.equal(db.getPreferences(), null);
     assert.equal(db.search().metrics.total, 1);
+    const localPage = (await call("search_rentals", { order: "low" })).structuredContent;
+    assert.equal(localPage.items.length, 1);
+    const entry = { url: localPage.items[0].url, reason: "预算内", caution: "待确认" };
+    const report = {
+      title: "西湖找房",
+      summary: "一套可选",
+      caveat: "仅列表",
+      candidates: [entry],
+    };
+    assert.equal(
+      (
+        await call("publish_report", {
+          ...report,
+          candidates: [{ ...entry, url: "https://unavailable.invalid/" }],
+        })
+      ).isError,
+      true,
+    );
+    const sent = (await call("publish_report", report)).structuredContent;
+    assert.equal(sent.count, 1);
+    assert.equal(db.reports(sent.reportId).report?.items[0]?.reason, entry.reason);
+    assert.equal(
+      (await call("search_rentals", { reportId: sent.reportId })).structuredContent.total,
+      1,
+    );
+    assert.equal(
+      (await call("search_rentals", { reportId: sent.reportId + 1 })).structuredContent.total,
+      0,
+    );
+    assert.equal((await call("search_rentals", { page: 0 })).isError, true);
     child.stdin.end();
   },
 );

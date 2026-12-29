@@ -1,5 +1,6 @@
 import type { Desktop } from "@rent-sift/client";
 import { platforms } from "@rent-sift/platforms";
+import type { Filters } from "@rent-sift/rentals";
 
 export type Query = Desktop["search"]["params"];
 export type Report = Desktop["search"]["result"];
@@ -29,4 +30,17 @@ export async function call<K extends keyof Desktop>(
   const data = await response.json();
   if (!response.ok) throw Error(data.message);
   return data;
+}
+
+export function criteria({ city, minRent, maxRent, keyword, rentalType, bedrooms }: Filters) {
+  return [
+    city,
+    rentalType,
+    bedrooms && `${bedrooms} 居室`,
+    minRent !== undefined && `月租 ≥ ${money(minRent)}`,
+    maxRent !== undefined && `月租 ≤ ${money(maxRent)}`,
+    keyword && `包含「${keyword}」`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }

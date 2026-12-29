@@ -374,3 +374,60 @@ test("capture becomes available when another session releases the browser", asyn
   assert.equal(await button("打开列表").count(), 2);
   assert.equal(await page.getByText(/已登录/).count(), 0);
 });
+
+test("a saved collection opens its report and a later analysis can be read and acted on", async (t) => {
+  const card =
+    '<div class="listCon"><h3 class="listTit"><a href="/zufang/500.html">整租·星园</a></h3><div class="jia"><p class="redC">3500元/月</p></div></div>';
+  const { client, requests, db } = await session(t, (route) => route.fulfill(html(card + card)));
+  db.save([listing]);
+  await client.open("https://hz.5i5j.com/zufang/");
+  await using app = await desktop(db, client);
+  const { page, button } = app;
+  await button("找房报告").click();
+  await page.getByText("还没有找房报告").waitFor();
+  await button("全部房源").click();
+  await button("采集房源").click();
+  await button("保存当前房源").click();
+  await button("查看本次报告").click();
+  await page.getByText("重复 1", { exact: true }).waitFor();
+  await page.getByText(/新增 1 套/).waitFor();
+  const id = db.reports().report!.id;
+  const item = db.search({ reportId: id }).items[0]!;
+  const title = "中心站沿线";
+  const analysisId = db.publish({
+    title,
+    summary: "先看星园",
+    caveat: "随时看房，入住时间待核实",
+    candidates: [
+      { url: item.url, reason: "通勤便利", caution: "<b>核实租期</b>" },
+      { url: listing.url, reason: "预算更低", caution: "楼层未知" },
+    ],
+  });
+  await button("刷新报告").click();
+  const history = page.getByLabel("报告历史");
+  await history.selectOption(String(analysisId));
+  await page.getByText(title, { exact: true }).waitFor();
+  await page.getByText("<b>核实租期</b>").waitFor();
+  assert.equal(await page.locator(".caution b").count(), 0);
+  await button("按月租从低到高").click();
+  await page.locator(".property").first().getByText(listing.title).waitFor();
+  await button("恢复推荐顺序").click();
+  await page.locator(".property").first().getByText(item.title).waitFor();
+  await button("收藏").first().click();
+  await button("取消收藏").waitFor();
+  assert.equal(db.search({ starred: true }).items[0]?.url, item.url);
+  await button(item.title).click();
+  await button("复制原始链接").waitFor();
+  await button("关闭").click();
+  await page.setViewportSize({ width: 375, height: 770 });
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    true,
+  );
+  await button("删除报告").click();
+  await button("确认删除报告").click();
+  await page.getByText(/新增 1 套/).waitFor();
+  assert.equal(db.search().metrics.total, 2);
+  assert.equal(db.reports().history.length, 1);
+  assert.deepEqual(requests, ["https://hz.5i5j.com/zufang/"]);
+});

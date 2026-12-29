@@ -8,27 +8,14 @@ import {
 } from "@lucide/solid";
 import type { Desktop } from "@rent-sift/client";
 import { type Platform, platforms } from "@rent-sift/platforms";
-import type { Filters, Preferences } from "@rent-sift/rentals";
+import type { Preferences } from "@rent-sift/rentals";
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 
-import { call, errorText, money, platformName } from "./client.ts";
+import { call, criteria, errorText, platformName } from "./client.ts";
 import { Dialog } from "./Dialogs.tsx";
 
 type Status = Desktop["browserStatus"]["result"];
 type Tab = Status["tabs"][number];
-
-function criteria({ city, minRent, maxRent, keyword, rentalType, bedrooms }: Filters) {
-  return [
-    city,
-    rentalType,
-    bedrooms && `${bedrooms} 居室`,
-    minRent !== undefined && `月租 ≥ ${money(minRent)}`,
-    maxRent !== undefined && `月租 ≤ ${money(maxRent)}`,
-    keyword && `包含「${keyword}」`,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
 
 function describe(site: Platform, pages: Tab[]) {
   const tabs = pages.filter((tab) => tab.platform === site.id);
@@ -134,6 +121,7 @@ export function Capture(props: {
   preferences: Preferences | null;
   onClose: () => void;
   refresh: () => void;
+  showReport: (id: number) => void;
 }) {
   const [progress, setProgress] = createSignal("");
   const busy = () => !!progress();
@@ -142,6 +130,7 @@ export function Capture(props: {
   const [messages, setMessages] = createSignal<string[]>([]);
   const [status, setStatus] = createSignal<Status>();
   const lists = () => status()?.tabs.filter((tab) => tab.list && tab.state === "ready").length ?? 0;
+  const [reportId, setReportId] = createSignal<number | null>(null);
   let request = 0;
 
   async function update() {
@@ -171,6 +160,7 @@ export function Capture(props: {
     setProgress(label);
     setConfirm(false);
     setMessages([]);
+    setReportId(null);
     try {
       setMessages(await action());
     } catch (e) {
@@ -193,13 +183,16 @@ export function Capture(props: {
     });
   }
   async function collect() {
-    const { pages, saved } = await call(
-      "collect",
-      apply() ? (props.preferences?.filters ?? {}) : {},
-    );
+    const {
+      pages,
+      saved,
+      added,
+      reportId: id,
+    } = await call("collect", apply() ? (props.preferences?.filters ?? {}) : {});
+    setReportId(id);
     props.refresh();
     return [
-      `已保存或更新 ${saved} 套房源`,
+      `已保存或更新 ${saved} 套房源 · 新增 ${added} 套`,
       ...pages
         .filter((p) => p.state !== "ready")
         .map((p) => `${platformName(p.platform)} · ${p.message}`),
@@ -224,7 +217,9 @@ export function Capture(props: {
                   <Globe />
                   <div>
                     <strong>平台浏览器已在其他窗口打开</strong>
-                    <p>请先在原窗口结束浏览，再点「刷新状态」。</p>
+                    <p>
+                      请在原会话继续采集。若要切换，请在原窗口结束浏览后再刷新状态。登录资料会保留。
+                    </p>
                   </div>
                 </section>
               }
@@ -316,6 +311,13 @@ export function Capture(props: {
         <output aria-live="polite">
           <For each={busy() ? [progress()] : messages()}>{(message) => <span>{message}</span>}</For>
         </output>
+        <Show when={reportId()}>
+          {(id) => (
+            <button type="button" class="subtle" onClick={() => props.showReport(id())}>
+              查看本次报告 <ArrowUpRight />
+            </button>
+          )}
+        </Show>
         <Show when={status() && status()?.mode !== "external"}>
           <div class="actions">
             {status()?.mode === "active" ? (

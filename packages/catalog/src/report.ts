@@ -8,27 +8,26 @@ export const analysisFields = filterFields.merge({
   "reduced?": "boolean",
 });
 
-export const search = analysisFields
-  .merge({
-    "+": "reject",
-    "order?": "'recent' | 'low' | 'high'",
-    "page?": "number.integer > 0 & number.safe",
-  })
-  .narrow(checkFilters);
+export const searchFields = analysisFields.merge({
+  "+": "reject",
+  "order?": "'recent' | 'low' | 'high'",
+  "reportId?": "number.integer > 0 & number.safe",
+  "page?": "number.integer > 0 & number.safe",
+});
+export const search = searchFields.narrow(checkFilters);
 
 const rent = listing.get("monthlyRent");
 const integer = type("number.integer & number.safe");
 const count = type("number.integer >= 0 & number.safe");
 
-export const listings = listing
-  .merge({
-    "+": "reject",
-    firstSeen: integer,
-    lastSeen: integer,
-    starred: "0 | 1",
-    previousRent: rent,
-  })
-  .array();
+export const savedListing = listing.merge({
+  "+": "reject",
+  firstSeen: integer,
+  lastSeen: integer,
+  starred: "0 | 1",
+  previousRent: rent,
+});
+export const listings = savedListing.array();
 
 export const prices = type({ "+": "reject", seen: integer, rent }).array();
 export const metrics = type({
@@ -59,6 +58,7 @@ export type Report = {
   step: number;
   items: typeof listings.infer;
   cities: string[];
+  platforms: string[];
   page: number;
   pageCount: number;
 };
