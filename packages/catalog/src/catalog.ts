@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { type Listing, listingsByUrl, type Preferences, preferences } from "@rent-sift/rentals";
 
-import { hasRevisions, publishBrief, readBrief, tables, writeBrief } from "./brief-store.ts";
+import { readBrief, reportSchema, tables, writeBrief } from "./brief-store.ts";
 import { type capture, draft } from "./briefs.ts";
 import * as rows from "./report.ts";
 
@@ -87,19 +87,13 @@ export class Catalog {
     });
     try {
       this.#initialize(readOnly && !memory);
-      if (!readOnly && (!this.#hasReports() || !hasRevisions(this.#db)))
+      if (!readOnly && reportSchema(this.#db) !== "versioned")
         this.#transaction("BEGIN IMMEDIATE", () => this.#db.exec(tables));
       if (readOnly && memory) this.#db.exec("PRAGMA query_only=ON");
     } catch (error) {
       this.#db.close();
       throw error;
     }
-  }
-
-  #hasReports() {
-    return !!this.#db
-      .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='brief_item'")
-      .get();
   }
 
   #initialized() {
@@ -243,27 +237,23 @@ export class Catalog {
       ]
         .filter(Boolean)
         .join(" · ");
-      const reportId = writeBrief(
-        this.#db,
-        {
-          title,
-          summary: `保存 ${saved} 套，其中新增 ${added} 套，更新 ${saved - added} 套。`,
-          caveat: "仅采集本次已打开列表中的房源。看房时间与入住时间需分别核实。",
-          candidates: entries,
-        },
-        { ...stats, saved, added },
-      );
+      const reportId = writeBrief(this.#db, {
+        title,
+        summary: `保存 ${saved} 套，其中新增 ${added} 套，更新 ${saved - added} 套。`,
+        caveat: "仅采集本次已打开列表中的房源。看房时间与入住时间需分别核实。",
+        candidates: entries.map(({ url }) => ({ url })),
+        capture: { ...stats, saved, added },
+      });
       return { reportId, saved, added };
     });
   }
 
   publish(input: typeof draft.infer) {
-    return this.#transaction("BEGIN IMMEDIATE", () => publishBrief(this.#db, draft.assert(input)));
+    return this.#transaction("BEGIN IMMEDIATE", () => writeBrief(this.#db, draft.assert(input)));
   }
 
-  reports(id?: number) {
-    if (!this.#hasReports()) return { history: [], report: null };
-    return this.#transaction("BEGIN", () => readBrief(this.#db, id));
+  reports(id?: number, follow = false) {
+    return this.#transaction("BEGIN", () => readBrief(this.#db, id, follow));
   }
 
   deleteReport(id: number) {
@@ -312,7 +302,7 @@ export class Catalog {
       values.push(query.maxRent);
     }
     if (query.reportId !== undefined) {
-      if (this.#hasReports()) {
+      if (reportSchema(this.#db) !== "none") {
         conditions.push("url IN (SELECT url FROM brief_item WHERE briefId = ?)");
         values.push(query.reportId);
       } else conditions.push("0");

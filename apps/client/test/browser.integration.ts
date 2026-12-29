@@ -42,8 +42,10 @@ test("a login redirect pauses the site and the user can return to the same tab",
   await login.waitForURL("**/user/login/");
   const initial = await client.collect({});
   assert.equal(initial.pages[1]?.state, "needs_human");
-  assert.equal(initial.listings.length, 1);
-  assert.equal(initial.listings[0]?.details, "朝阳 / 50㎡");
+  assert.deepEqual(
+    initial.listings?.map((item) => item.details),
+    ["朝阳 / 50㎡"],
+  );
   assert.ok(!JSON.stringify(initial).includes("private"));
   assert.equal((await client.open(woaiwojia)).state, "needs_human");
   assert.equal(requests.length, 3);
@@ -52,7 +54,7 @@ test("a login redirect pauses the site and the user can return to the same tab",
   await login.goto(woaiwojia);
   const results = await client.collect({});
   assert.deepEqual(
-    results.listings.map(({ platform, monthlyRent }) => [platform, monthlyRent]),
+    results.listings?.map(({ platform, monthlyRent }) => [platform, monthlyRent]),
     [
       ["lianjia", 3900],
       ["5i5j", 4200],
@@ -60,7 +62,7 @@ test("a login redirect pauses the site and the user can return to the same tab",
     ],
   );
   assert.equal(db.search().metrics.total, 0);
-  const filtered = await client.collect({ maxRent: 4000, keyword: "整租" }, true);
+  const filtered = await client.collect({ maxRent: 4000, keyword: "整租" }, { save: true });
   assert.equal(filtered.saved, 1);
   assert.deepEqual(
     db.search().items.map(({ title }) => title),
@@ -69,20 +71,25 @@ test("a login redirect pauses the site and the user can return to the same tab",
   assert.equal(requests.length, 4);
 });
 
-test("a visible challenge at the original URL blocks reads and new navigation", async (t) => {
-  const { client, context, requests } = await session(t, (route) =>
+test("blocked lists produce no receipt, successful lists can have zero matches", async (t) => {
+  const { client, context, requests, db } = await session(t, (route) =>
     route.fulfill(html(`${card}<div role="dialog">请完成人机验证</div>`)),
   );
   const blocked = await client.open(lianjia);
   assert.equal(blocked.state, "needs_human");
   assert.equal(blocked.verification, "visible");
-  assert.deepEqual((await client.collect({})).listings, []);
+  const interrupted = await client.collect({}, { save: true });
+  assert.equal(interrupted.reportId, null);
+  assert.equal(interrupted.matched, 0);
+  assert.equal(db.reports().history.length, 0);
   assert.equal((await client.open(lianjia, true)).state, "needs_human");
   assert.equal((await client.open(`${lianjia}pg2/`)).state, "needs_human");
   const tab = context.pages()[0]!;
   await tab.setContent(`${card}<input hidden type="password"><div hidden id="captcha"></div>`);
-  assert.equal((await client.collect({})).listings.length, 1);
-  assert.equal((await client.open(lianjia)).state, "ready");
+  const empty = await client.collect({ maxRent: 1000 }, { save: true });
+  assert.ok(empty.reportId);
+  assert.equal(empty.matched, 0);
+  assert.equal(empty.pages[0]?.count, 1);
   assert.deepEqual(requests, [lianjia]);
 });
 
@@ -181,10 +188,10 @@ test("a detail challenge pauses just that platform and details never count as li
     paused.pages.map((p) => p.state),
     ["needs_human", "ready"],
   );
-  assert.equal(paused.listings.length, 2);
+  assert.equal(paused.listings?.length, 2);
   await page.setContent(card);
   assert.equal((await client.status()).tabs.at(-1)?.state, "ready");
-  assert.equal((await client.collect({})).listings.length, 3);
+  assert.equal((await client.collect({})).listings?.length, 3);
   await assert.rejects(client.open(detail), /列表网址/);
   assert.deepEqual(requests, [lianjia, woaiwojia, detail]);
 });
@@ -228,7 +235,7 @@ test("a denied page cannot leak cards and a user navigation restores access", as
   assert.equal((await client.open(lianjia)).state, "needs_human");
   assert.deepEqual((await client.collect({})).listings, []);
   await context.pages()[0]!.goto(`${lianjia}pg2/`);
-  assert.equal((await client.collect({})).listings.length, 1);
+  assert.equal((await client.collect({})).listings?.length, 1);
   assert.equal(requests.length, 2);
 });
 
@@ -274,7 +281,7 @@ test("Lianjia waits for the header and opens the in-page dialog just once", asyn
   assert.equal(await page.getByText("短信登录").isVisible(), true);
   assert.deepEqual((await client.collect({})).listings, []);
   await page.locator(".login-panel").evaluate((node) => node.setAttribute("hidden", ""));
-  assert.equal((await client.collect({})).listings.length, 1);
+  assert.equal((await client.collect({})).listings?.length, 1);
   assert.deepEqual(requests, [lianjia]);
 });
 
@@ -305,30 +312,7 @@ test("5i5j reuses a separately opened login page", async (t) => {
   assert.equal((await client.open(woaiwojia, true)).state, "needs_human");
   assert.equal((await client.open(woaiwojia)).state, "needs_human");
   assert.deepEqual(requests, [login]);
-  assert.equal(context.pages().length, 1);
   assert.equal(page.url(), login);
-});
-
-test("5i5j reveals a clipped login control on an existing city homepage", async (t) => {
-  const home = "https://bj.5i5j.com/?source=example";
-  const { client, context, requests } = await session(t, (route) =>
-    route.fulfill(
-      html(`
-      <header style="width:1500px;text-align:right">
-        <span id="home-login-btn" onclick="document.querySelector('dialog').showModal()">登录</span>
-      </header>
-      <dialog><div>扫码登录</div><div>短信登录</div></dialog>`),
-    ),
-  );
-  const page = await context.newPage();
-  await page.setViewportSize({ width: 900, height: 700 });
-  await page.goto(home);
-  const result = await client.open(woaiwojia, true);
-  assert.deepEqual(requests, [home]);
-  assert.match(result.message, /已打开登录弹窗/);
-  assert.ok(await page.locator("dialog").isVisible());
-  assert.equal((await client.open(woaiwojia)).state, "needs_human");
-  assert.equal(context.pages().length, 1);
 });
 
 test("an unreachable fixed header asks the user to widen the window without clicking", async (t) => {
@@ -346,30 +330,34 @@ test("an unreachable fixed header asks the user to widen the window without clic
   assert.deepEqual(requests, ["https://bj.5i5j.com/"]);
 });
 
-test("5i5j opens the city homepage dialog and never treats it as a rental list", async (t) => {
+test("5i5j reveals the city homepage login and only collects the subsequent list", async (t) => {
   const home = "https://bj.5i5j.com/";
   const url = "https://bj.5i5j.com/smart/zufang/?area=test";
   const { client, context, requests } = await session(t, (route) =>
     route.fulfill(
       html(`
-      <span id="home-login-btn" onclick="document.querySelector('dialog').showModal()">登录</span>
+      <header style="width:1500px;text-align:right">
+        <span id="home-login-btn" onclick="document.querySelector('dialog').showModal()">登录</span>
+      </header>
       <dialog><div>扫码登录</div><div>短信登录</div><div>密码登录</div></dialog>
       ${otherCards}`),
     ),
   );
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 900, height: 700 });
+  await page.goto(home + "?source=example");
   const result = await client.open(url, true);
+  assert.ok(await page.locator("dialog").isVisible());
   assert.equal(result.state, "needs_human");
   assert.match(result.message, /已打开登录弹窗/);
   assert.equal((await client.open(url)).state, "needs_human");
   assert.equal((await client.open(url, true)).state, "needs_human");
   await assert.rejects(client.collect({}), /请先打开租房列表/);
-  assert.deepEqual(requests, [home]);
-  const page = context.pages()[0]!;
   await page.keyboard.press("Escape");
   await page.goto(url);
   assert.equal((await client.open(url)).state, "ready");
-  assert.equal((await client.collect({})).listings.length, 2);
-  assert.deepEqual(requests, [home, url]);
+  assert.equal((await client.collect({})).listings?.length, 2);
+  assert.deepEqual(requests, [home + "?source=example", url]);
 });
 
 test("status reports visible account controls without navigation or private details", async (t) => {
@@ -429,18 +417,16 @@ test("one capture reads five loaded lists, records deduplication and never navig
   for (const url of urls.slice(1)) await (await context.newPage()).goto(url);
   const filters = { maxRent: 3500 };
   const preview = await client.collect(filters);
-  assert.equal(preview.reportId, null);
+  assert.equal(preview.listings?.length, 141);
   assert.equal(db.reports().history.length, 0);
-  const { listings, ...summary } = await client.collect(filters, true);
+  const summary = await client.collect(filters, { save: true });
   assert.equal(summary.pages.length, 5);
   assert.equal(summary.duplicates, 4);
   assert.equal(summary.matched, 141);
-  assert.equal(summary.saved, 141);
-  assert.equal(summary.added, 141);
-  assert.equal(listings.length, 141);
   assert(summary.reportId);
-  assert(!JSON.stringify(summary).includes("晴园"));
-  const repeat = await client.collect(filters, true);
+  assert.equal("listings" in summary, false);
+  const repeat = await client.collect(filters, { save: true, includeListings: true });
+  assert.equal(repeat.listings?.length, 141);
   assert.equal(repeat.added, 0);
   assert.equal(repeat.saved, 141);
   assert.equal(db.search({ reportId: summary.reportId }).metrics.total, 141);

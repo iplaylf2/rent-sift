@@ -44,7 +44,7 @@ export async function openDesktop(
       demo: !!demo,
       preferences: catalog().getPreferences(),
     }),
-    reports: ({ id }) => catalog().reports(id),
+    reports: ({ id, follow }) => catalog().reports(id, follow),
     deleteReport: ({ id }) => {
       catalog().deleteReport(id);
       return null;
@@ -87,7 +87,9 @@ export async function openDesktop(
     },
     open: ({ url, login }) => local().browser.open(url, login),
     collect: async (filters) => {
-      const { pages, saved, added, reportId } = await local().browser.collect(filters, true);
+      const { pages, saved, added, reportId } = await local().browser.collect(filters, {
+        save: true,
+      });
       return { pages, saved, added, reportId };
     },
   });

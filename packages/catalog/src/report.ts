@@ -11,7 +11,7 @@ export const analysisFields = filterFields.merge({
 export const searchFields = analysisFields.merge({
   "+": "reject",
   "order?": "'recent' | 'low' | 'high'",
-  "reportId?": "number.integer > 0 & number.safe",
+  "reportId?": type("number.integer > 0 & number.safe").describe("仅查该版本仍在库的房源"),
   "page?": "number.integer > 0 & number.safe",
 });
 export const search = searchFields.narrow(checkFilters);

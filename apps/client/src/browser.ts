@@ -91,8 +91,7 @@ export class RentalBrowser {
     });
     const watch = (page: Page) => {
       page.once("close", () => this.#track(page));
-      // Notice a challenge on a user-opened page, including a detail tab. Never navigate
-      // or collect here. Only an explicit check can clear a notice after a redirect.
+      // Redirects must not clear a pending verification before the user checks it.
       page.on("domcontentloaded", async () => {
         const site = platformForOrigin(new URL(page.url()));
         if (!site) return;
@@ -316,7 +315,7 @@ export class RentalBrowser {
     await tab.bringToFront();
   }
 
-  async collect(filters: Filters, save = false) {
+  async collect(filters: Filters, { save = false, includeListings = false } = {}) {
     const context = await this.#context;
     const start = performance.now();
     const pages = [];
@@ -349,10 +348,15 @@ export class RentalBrowser {
       matched: listings.size,
       readMs: Math.round(performance.now() - start),
     };
-    const storage = save
-      ? this.#catalog().saveCapture(listings, stats)
-      : { saved: 0, added: 0, reportId: null };
-    return { ...stats, ...storage, listings: [...listings.values()] };
+    const storage =
+      save && items.length
+        ? this.#catalog().saveCapture(listings, stats)
+        : { saved: 0, added: 0, reportId: null };
+    return {
+      ...stats,
+      ...storage,
+      ...(!save || includeListings ? { listings: [...listings.values()] } : {}),
+    };
   }
 
   async close() {

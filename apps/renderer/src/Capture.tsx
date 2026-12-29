@@ -26,7 +26,6 @@ export function VerificationNotice(props: { check: () => void; tabs?: Tab[] | un
     let active = true;
     let timer: number;
     async function read() {
-      // Only read local signals. Never navigate, inspect a tab or repeat a capture on a timer.
       const next = await call("verification", {}).catch(() => undefined);
       if (!active) return;
       if (next) {
@@ -52,8 +51,8 @@ export function VerificationNotice(props: { check: () => void; tabs?: Tab[] | un
           <strong>{names()} · 检测到验证提示</strong>
           <div>
             {notice()?.external
-              ? "请检查原站窗口。若页面已恢复，请回到发起采集的会话确认。"
-              : "请检查原窗口。页面可能已恢复，采集不会自动重试。"}
+              ? "检查原窗口后，回到发起采集的会话确认。"
+              : "请检查原窗口，确认后手动继续。"}
           </div>
         </div>
         <Show when={!notice()?.external}>
@@ -265,13 +264,12 @@ export function Capture(props: {
       reportId: id,
     } = await call("collect", apply() ? (props.preferences?.filters ?? {}) : {});
     setReportId(id);
+    const issues = pages
+      .filter((p) => p.state !== "ready" && !p.verification)
+      .map((p) => `${platformName(p.platform)} · ${p.message}`);
+    if (id === null) return issues;
     props.refresh();
-    return [
-      `已保存或更新 ${saved} 套房源 · 新增 ${added} 套`,
-      ...pages
-        .filter((p) => p.state !== "ready" && !p.verification)
-        .map((p) => `${platformName(p.platform)} · ${p.message}`),
-    ];
+    return [`已保存或更新 ${saved} 套房源 · 新增 ${added} 套`, ...issues];
   }
   return (
     <Dialog title="采集房源" onClose={props.onClose}>
@@ -293,9 +291,7 @@ export function Capture(props: {
                   <Globe />
                   <div>
                     <strong>平台浏览器已在其他窗口打开</strong>
-                    <p>
-                      请在原会话继续采集。若要切换，请在原窗口结束浏览后再刷新状态。登录资料会保留。
-                    </p>
+                    <p>请在原会话采集，或结束原会话的浏览后刷新状态。</p>
                   </div>
                 </section>
               }

@@ -14,7 +14,7 @@ import {
 import type { Desktop } from "@rent-sift/client";
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 
-import { call, date, errorText, type SavedListing } from "./client.ts";
+import { buttonLabel, call, date, errorText, type SavedListing } from "./client.ts";
 import { Dialog } from "./Dialogs.tsx";
 import { ReportReader, type Reading } from "./ReportReader.tsx";
 
@@ -24,9 +24,8 @@ type Entry = Archive["history"][number];
 const labels = { all: "全部", analysis: "找房分析", capture: "采集记录" };
 const kinds = ["all", "analysis", "capture"] as const;
 
-// Reading state belongs to this window. Demo and real reports can have identical IDs.
 export class ReportSession {
-  current?: number;
+  current: number | undefined;
   live = true;
   kind: keyof typeof labels = "analysis";
   query = "";
@@ -71,6 +70,7 @@ export function Reports(props: {
   const history = () => archive()?.history ?? [];
   const report = () => archive()?.report;
   const latest = createMemo(() => history().find((entry) => entry.series === report()?.series));
+  const deleteLabel = () => (latest()?.versions.length ? "删除此版本" : "删除报告");
   const earlier = () => latest()?.id !== report()?.id;
   const snapshots = createMemo(() => history().flatMap((entry) => [entry, ...entry.versions]));
   const ids = createMemo(() => new Map(snapshots().map((entry) => [entry.id, entry])));
@@ -111,16 +111,12 @@ export function Reports(props: {
   async function load(id?: number, activate = false, follow = false) {
     const token = ++request;
     try {
-      const result = await call("reports", id ? { id } : {});
+      const result = await call("reports", id ? { id, follow } : {});
       if (token !== request) return;
       const first = !archive();
       const head = result.history.find((entry) => entry.series === result.report?.series);
-      if (follow && head && head.id !== result.report?.id) {
-        void load(head.id);
-        return;
-      }
       session.live = head?.id === result.report?.id;
-      if (first && !session.current && result.report) {
+      if (id === undefined && result.report) {
         if (result.report.kind === "capture") filter("", "all");
         else if (result.history.filter((entry) => entry.kind === "analysis").length === 1) {
           expand(true);
@@ -129,8 +125,8 @@ export function Reports(props: {
         }
       }
       const switched = session.current !== result.report?.id;
-      if (result.report) session.current = result.report.id;
-      else delete session.current;
+      session.current = result.report?.id ?? (result.history.length ? id : undefined);
+      if (!result.report) filter("", "analysis");
       setError("");
       setArchive(result);
       if (activate) {
@@ -220,14 +216,11 @@ export function Reports(props: {
           fallback={
             <section class="box no-report">
               <FileText />
-              <h2>还没有找房报告</h2>
-              <p>
-                保存列表后，这里会显示本次筛选结果。也可以让外部 Agent
-                对比库中房源，把建议保存在这里。
-              </p>
-              <button type="button" onClick={reload}>
+              <h2>{history().length ? "该版本已移除" : "还没有找房报告"}</h2>
+              {!history().length && <p>保存房源后可查看采集记录，也可让 Agent 发布找房分析。</p>}
+              <button type="button" onClick={() => void load()}>
                 <RefreshCw />
-                刷新报告
+                {history().length ? "打开最新报告" : "刷新报告"}
               </button>
             </section>
           }
@@ -243,8 +236,7 @@ export function Reports(props: {
                     <button
                       type="button"
                       class="icon"
-                      aria-label="刷新报告"
-                      title="刷新报告"
+                      {...buttonLabel("刷新报告")}
                       onClick={reload}
                     >
                       <RefreshCw />
@@ -336,8 +328,7 @@ export function Reports(props: {
                   <button
                     type="button"
                     class="icon layout-toggle"
-                    aria-label={expanded() ? "展开报告列表" : "收起报告列表"}
-                    title={expanded() ? "展开报告列表" : "收起报告列表"}
+                    {...buttonLabel(expanded() ? "展开报告列表" : "收起报告列表")}
                     onClick={() => expand(!expanded())}
                   >
                     {expanded() ? <PanelLeftOpen /> : <PanelLeftClose />}
@@ -356,8 +347,7 @@ export function Reports(props: {
                       <button
                         type="button"
                         class="versions"
-                        aria-label="历史版本"
-                        title="历史版本"
+                        {...buttonLabel("历史版本")}
                         onClick={() => setVersionsOpen(true)}
                       >
                         <History />
@@ -367,8 +357,7 @@ export function Reports(props: {
                     <button
                       type="button"
                       class="icon reader-refresh"
-                      aria-label="刷新报告"
-                      title="刷新报告"
+                      {...buttonLabel("刷新报告")}
                       onClick={reload}
                     >
                       <RefreshCw />
@@ -377,8 +366,7 @@ export function Reports(props: {
                       <button
                         type="button"
                         class="icon"
-                        aria-label="上一份报告"
-                        title="上一份报告"
+                        {...buttonLabel("上一份报告")}
                         disabled={index() <= 0}
                         onClick={() => open(filtered()[index() - 1]!.id)}
                       >
@@ -387,8 +375,7 @@ export function Reports(props: {
                       <button
                         type="button"
                         class="icon"
-                        aria-label="下一份报告"
-                        title="下一份报告"
+                        {...buttonLabel("下一份报告")}
                         disabled={index() < 0 || index() >= filtered().length - 1}
                         onClick={() => open(filtered()[index() + 1]!.id)}
                       >
@@ -398,8 +385,7 @@ export function Reports(props: {
                     <button
                       type="button"
                       class="icon delete-report"
-                      aria-label={latest()?.versions.length ? "删除此版本" : "删除报告"}
-                      title={latest()?.versions.length ? "删除此版本" : "删除报告"}
+                      {...buttonLabel(deleteLabel())}
                       onClick={() => setDeleting(current())}
                     >
                       <Trash2 />
@@ -450,10 +436,7 @@ export function Reports(props: {
       </Show>
       <Show when={deleting()} keyed>
         {(item) => (
-          <Dialog
-            title={latest()?.versions.length ? "删除此版本" : "删除报告"}
-            onClose={() => setDeleting(undefined)}
-          >
+          <Dialog title={deleteLabel()} onClose={() => setDeleting(undefined)}>
             <p>
               删除「{item.title}」后无法恢复。
               {latest()?.versions.length
@@ -465,7 +448,7 @@ export function Reports(props: {
                 取消
               </button>
               <button type="button" class="danger" onClick={() => void remove(item)}>
-                {latest()?.versions.length ? "确认删除此版本" : "确认删除报告"}
+                确认{deleteLabel()}
               </button>
             </div>
           </Dialog>

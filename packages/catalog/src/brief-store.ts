@@ -3,7 +3,6 @@ import type { DatabaseSync } from "node:sqlite";
 import { annotation, type Archive, content, type draft, heading, receipt } from "./briefs.ts";
 import { savedListing } from "./report.ts";
 
-// Additive to the v3 catalog so a running desktop and a newly started MCP can share it.
 export const tables = `
   CREATE TABLE IF NOT EXISTS brief (
     id INTEGER PRIMARY KEY AUTOINCREMENT, created INTEGER NOT NULL,
@@ -23,72 +22,67 @@ export const tables = `
   ) STRICT;
 `;
 
-export function hasRevisions(db: DatabaseSync) {
-  return !!db
-    .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='brief_revision'")
-    .get();
+export function reportSchema(db: DatabaseSync) {
+  const names = db
+    .prepare(
+      "SELECT name FROM sqlite_schema WHERE type='table' AND name IN ('brief_item','brief_revision')",
+    )
+    .all()
+    .map((row) => row.name);
+  if (!names.includes("brief_item")) return "none";
+  return names.includes("brief_revision") ? "versioned" : "unversioned";
 }
 
-export function publishBrief(db: DatabaseSync, input: typeof draft.infer) {
-  const { target } = input;
-  if (target === "new") return writeBrief(db, input);
-  const day = new Date();
-  const lookup =
-    target !== undefined
-      ? { where: "b.id=?", args: [target] }
-      : {
-          where: "b.created>=? AND b.created<?",
-          args: [day.setHours(0, 0, 0, 0), day.setHours(24, 0, 0, 0)],
-        };
-  const previous = db
-    .prepare(`SELECT COALESCE(r.series,b.id) AS series
-    FROM brief b LEFT JOIN brief_revision r ON r.briefId=b.id
-    WHERE b.capture IS NULL AND ${lookup.where}
-    ORDER BY b.id DESC LIMIT 1`)
-    .get(...lookup.args);
-  if (target !== undefined && !previous) throw new Error("找不到要更新的找房分析。");
-  const id = writeBrief(db, input);
-  // AUTOINCREMENT keeps the series key unique even if its first snapshot is deleted.
-  if (previous)
-    db.prepare("INSERT INTO brief_revision(briefId,series) VALUES (?,?)").run(id, previous.series!);
-  return id;
-}
+type Analysis = typeof draft.infer;
+type Capture = Pick<Analysis, "title" | "summary" | "caveat"> & {
+  candidates: { url: string }[];
+  capture: typeof receipt.infer;
+};
 
-export function writeBrief(
-  db: DatabaseSync,
-  {
-    title,
-    summary,
-    caveat,
-    candidates,
-  }: {
-    title: string;
-    summary: string;
-    caveat: string;
-    candidates: Iterable<{ url: string; reason?: string; caution?: string }>;
-  },
-  stats?: typeof receipt.infer,
-) {
-  const entries = [...candidates];
+export function writeBrief(db: DatabaseSync, input: Analysis | Capture) {
+  const { title, summary, caveat, candidates } = input;
+  const isCapture = "capture" in input;
+  const created = Date.now();
   const { lastInsertRowid } = db
     .prepare(`INSERT INTO brief(created,title,summary,caveat,size,capture)
     VALUES (?,?,?,?,?,?)`)
-    .run(Date.now(), title, summary, caveat, entries.length, stats ? JSON.stringify(stats) : null);
-  // Keep the recommendation order and quoted rent independent of future catalog updates.
+    .run(
+      created,
+      title,
+      summary,
+      caveat,
+      candidates.length,
+      isCapture ? JSON.stringify(input.capture) : null,
+    );
   const { changes } = db
     .prepare(`INSERT OR IGNORE INTO brief_item(briefId,url,position,rent,reason,caution)
     SELECT ?, l.url, e.key, l.monthlyRent, e.value ->> 'reason', e.value ->> 'caution'
     FROM json_each(?) e JOIN listing l ON l.url = e.value ->> 'url'`)
-    .run(
-      lastInsertRowid,
-      JSON.stringify(entries.map(({ url, reason, caution }) => ({ url, reason, caution }))),
-    );
-  if (changes !== entries.length) throw new Error("报告中有重复链接或房源不在房源库中。");
-  return Number(lastInsertRowid);
+    .run(lastInsertRowid, JSON.stringify(candidates));
+  if (changes !== candidates.length) throw new Error("报告中有重复链接或房源不在房源库中。");
+  const id = Number(lastInsertRowid);
+  if (isCapture || input.target === "new") return id;
+
+  // AUTOINCREMENT keeps the series key unique if the first snapshot is deleted.
+  const { target } = input;
+  const match =
+    target === undefined
+      ? "date(b.created/1000,'unixepoch','localtime')=date(?/1000,'unixepoch','localtime')"
+      : "b.id=?";
+  const linked = db
+    .prepare(`INSERT INTO brief_revision(briefId,series)
+    SELECT ?,COALESCE(r.series,b.id) FROM brief b LEFT JOIN brief_revision r ON r.briefId=b.id
+    WHERE b.id < ? AND b.capture IS NULL AND ${match}
+    ORDER BY b.id DESC LIMIT 1`)
+    .run(id, id, target ?? created);
+  if (target !== undefined && !linked.changes) throw new Error("找不到要更新的找房分析。");
+  return id;
 }
 
-export function readBrief(db: DatabaseSync, id?: number): Archive {
-  const linked = hasRevisions(db);
+export function readBrief(db: DatabaseSync, id: number | undefined, follow: boolean): Archive {
+  const schema = reportSchema(db);
+  if (schema === "none") return { history: [], report: null };
+  const linked = schema === "versioned";
   const snapshots = heading.array().assert(
     db
       .prepare(`SELECT id,title,created,size,${linked ? "COALESCE(r.series,b.id)" : "b.id"} AS series,
@@ -96,18 +90,17 @@ export function readBrief(db: DatabaseSync, id?: number): Archive {
       FROM brief b ${linked ? "LEFT JOIN brief_revision r ON r.briefId=b.id" : ""} ORDER BY id DESC`)
       .all(),
   );
-  const groups = new Map<number, Archive["history"][number]>();
-  for (const row of snapshots) {
-    const latest = groups.get(row.series);
-    if (latest) latest.versions.push(row);
-    else groups.set(row.series, { ...row, versions: [] });
-  }
-  const history = [...groups.values()];
-  const current =
-    snapshots.find((row) => row.id === id) ??
-    snapshots.find((row) => row.kind === "analysis") ??
-    snapshots[0];
-  if (!current) return { history, report: null };
+  const groups = Map.groupBy(snapshots, (row) => row.series);
+  const history = Array.from(groups.values(), ([latest, ...versions]) => ({
+    ...latest!,
+    versions,
+  }));
+  const selected =
+    id === undefined
+      ? (snapshots.find((row) => row.kind === "analysis") ?? snapshots[0])
+      : snapshots.find((row) => row.id === id);
+  if (!selected) return { history, report: null };
+  const current = follow ? groups.get(selected.series)![0]! : selected;
   const {
     summary,
     caveat,

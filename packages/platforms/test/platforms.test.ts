@@ -69,7 +69,7 @@ test("validate detail links and keep non-monthly prices unknown", () => {
   for (const href of [
     "https://user@bj.lianjia.com/zufang/1.html",
     "javascript:alert(1)",
-    "//example.org/zufang/1.html",
+    "//sh.lianjia.com/zufang/1.html",
     "/zufang/pg2/",
   ]) {
     assert.equal(read({ ...card, href }), undefined);
@@ -77,25 +77,4 @@ test("validate detail links and keep non-monthly prices unknown", () => {
   for (const price of ["面议", "200元/天", "3000-4500元/月", "", "0元/月"]) {
     assert.equal(read({ ...card, price })?.monthlyRent, null);
   }
-});
-
-test("validate structured fields supplied by a platform adapter", () => {
-  const page = new URL("https://bj.lianjia.com/zufang/");
-  const read = listingReader(
-    {
-      ...platformFor(page)!,
-      readCard: ({ title, details }, city) => ({
-        city,
-        title,
-        details: "",
-        monthlyRent: null,
-        rentalType: "整租",
-        bedrooms: Number(details),
-      }),
-    },
-    page,
-  )!;
-  const card = { title: "花园", href: "/zufang/BJ100.html", price: "", details: "3" };
-  assert.equal(read(card)?.bedrooms, 3);
-  assert.equal(read({ ...card, details: "-1" }), undefined);
 });

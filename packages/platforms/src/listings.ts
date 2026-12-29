@@ -1,25 +1,36 @@
-import { type Listing, listing } from "@rent-sift/rentals";
+import type { Listing } from "@rent-sift/rentals";
+import { bedroomCount, rentalType } from "@rent-sift/rentals/text";
 
-import { type Card, matchesList, type Platform } from "./platforms.ts";
+import { matchesList, type Platform, platformForDetail } from "./platforms.ts";
+
+type Card = { href: string; title: string; price: string; details: string };
+
+function monthlyRent(price: string) {
+  const amount = /^(\d+(?:,\d{3})*(?:\.\d+)?)\s*元\s*\/\s*月$/.exec(price.trim())?.[1];
+  if (!amount) return null;
+  const rent = Number(amount.replaceAll(",", ""));
+  return Number.isFinite(rent) && rent > 0 ? rent : null;
+}
 
 export function listingReader(site: Platform, page: URL) {
   if (!matchesList(site, page)) return undefined;
   const city = site.city(page);
   return (card: Card): Listing | undefined => {
     const detail = URL.parse(card.href, page);
-    if (
-      detail?.origin !== page.origin ||
-      detail.username ||
-      detail.password ||
-      !site.detailPath.test(detail.pathname)
-    ) {
-      return undefined;
-    }
-    const result = {
-      ...site.readCard(card, city),
+    if (detail?.origin !== page.origin || platformForDetail(detail) !== site) return undefined;
+    const title = card.title.replace(/\s+/g, " ").trim();
+    if (!title) return undefined;
+    const details = card.details.replace(/\s+/g, " ").trim();
+    const text = title + " " + details;
+    return {
+      city,
+      title,
+      details,
+      monthlyRent: monthlyRent(card.price),
+      rentalType: rentalType(text),
+      bedrooms: bedroomCount(text),
       platform: site.id,
       url: detail.origin + detail.pathname,
     };
-    return listing.allows(result) ? result : undefined;
   };
 }

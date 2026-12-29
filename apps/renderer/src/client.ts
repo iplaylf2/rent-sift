@@ -17,6 +17,7 @@ export const date = (n: number) =>
     minute: "2-digit",
   });
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : "操作失败");
+export const buttonLabel = (title: string) => ({ title, "aria-label": title });
 
 export async function call<K extends keyof Desktop>(
   action: K,

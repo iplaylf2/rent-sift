@@ -1,6 +1,3 @@
-import type { Rental } from "@rent-sift/rentals";
-import { bedroomCount, rentalType } from "@rent-sift/rentals/text";
-
 export interface Platform {
   id: string;
   name: string;
@@ -17,7 +14,6 @@ export interface Platform {
     price: string;
     details: string;
   };
-  readCard: (card: Card, city: string) => Rental;
 }
 
 function cities(names: Record<string, string>, example: string) {
@@ -66,7 +62,6 @@ export const platforms: readonly [Platform, ...Platform[]] = [
     host: /^[a-z0-9-]+\.5i5j\.com$/,
     listPath: /^\/(?:smart\/zufang|zufang|zu)(?:\/|$)/,
     detailPath: /^\/zufang\/\d+\.html$/,
-    readCard: readTextCard,
     selectors: {
       card: ".listCon, li:has(> .detailsPriceFn)",
       link: ".listTit a[href], a[href]:has(> .news)",
@@ -85,7 +80,6 @@ export const platforms: readonly [Platform, ...Platform[]] = [
     host: /^[a-z0-9-]+\.lianjia\.com$/,
     listPath: /^\/zufang(?:\/|$)/,
     detailPath: /^\/zufang\/[\w-]+\.html$/,
-    readCard: readTextCard,
     selectors: {
       card: ".content__list--item--main",
       link: ".content__list--item--title a[href]",
@@ -140,27 +134,4 @@ export function savedDetail(input: string) {
 
 export function platformForOrigin(url: URL) {
   return platforms.find((site) => matchesOrigin(site, url));
-}
-
-export interface Card {
-  href: string;
-  title: string;
-  price: string;
-  details: string;
-}
-
-function readTextCard(card: Card, city: string): Rental {
-  const title = card.title.replace(/\s+/g, " ").trim();
-  const details = card.details.replace(/\s+/g, " ").trim();
-  const text = `${title} ${details}`;
-  const price = /^(\d+(?:,\d{3})*(?:\.\d+)?)\s*元\s*\/\s*月$/.exec(card.price.trim());
-  const amount = Number(price?.[1]?.replaceAll(",", ""));
-  return {
-    city,
-    title,
-    monthlyRent: Number.isFinite(amount) && amount > 0 ? amount : null,
-    details,
-    rentalType: rentalType(text),
-    bedrooms: bedroomCount(text),
-  };
 }

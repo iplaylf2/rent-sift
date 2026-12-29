@@ -10,7 +10,7 @@ import {
 import type { Desktop } from "@rent-sift/client";
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 
-import { criteria, date, money, platformName, type SavedListing } from "./client.ts";
+import { buttonLabel, criteria, date, money, platformName, type SavedListing } from "./client.ts";
 import { Details, ListingSource } from "./Dialogs.tsx";
 
 type Report = NonNullable<Desktop["reports"]["result"]["report"]>;
@@ -45,9 +45,7 @@ function Receipt(props: { data: Capture }) {
           读取及筛选 <b>{stats().readMs} ms</b>
         </span>
       </div>
-      <p>
-        {criteria(stats().filters) || "未限定筛选条件"} · 耗时不含开网页、等待验证及写入数据库。
-      </p>
+      <p>{criteria(stats().filters) || "未限定筛选条件"}</p>
       <div class="outcomes">
         <For each={stats().pages}>
           {(page) => (
@@ -191,13 +189,7 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
             {low() ? (collected() ? "恢复采集顺序" : "恢复推荐顺序") : "按月租从低到高"}
           </button>
         </Show>
-        <button
-          type="button"
-          class="icon"
-          aria-label="回到报告开头"
-          title="回到报告开头"
-          onClick={props.toTop}
-        >
+        <button type="button" class="icon" {...buttonLabel("回到报告开头")} onClick={props.toTop}>
           <ArrowUpToLine />
         </button>
       </div>
@@ -346,15 +338,16 @@ export function ReportReader(
           <For each={props.report.summary.split(/(报告\s*#\d+)/g)}>
             {(text) => {
               const id = Number(text.match(/^报告\s*#(\d+)$/)?.[1]);
-              const reference = () => props.ids.get(id);
               return (
-                <Show when={id !== props.report.id && props.ids.has(id)} fallback={text}>
-                  <button type="button" class="report-reference" onClick={() => props.open(id)}>
-                    {reference()?.series === props.report.series &&
-                    reference()!.size > props.report.size
-                      ? `${reference()!.size} 套房源明细`
-                      : text}
-                  </button>
+                <Show when={id !== props.report.id && props.ids.get(id)} fallback={text}>
+                  {(reference) => (
+                    <button type="button" class="report-reference" onClick={() => props.open(id)}>
+                      {reference().series === props.report.series &&
+                      reference().size > props.report.size
+                        ? `${reference().size} 套房源明细`
+                        : text}
+                    </button>
+                  )}
                 </Show>
               );
             }}

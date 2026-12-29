@@ -18,12 +18,13 @@ export type BrowserStatus = {
 };
 
 const byUrl = type({ "+": "reject", url: "string.url" });
+const byId = type({ "+": "reject", id: "number.integer > 0 & number.safe" });
 const saved = preferences.or("null");
 const empty = type({ "+": "reject" });
 const params = {
   search,
-  reports: type({ "+": "reject", "id?": "number.integer > 0 & number.safe" }),
-  deleteReport: type({ "+": "reject", id: "number.integer > 0 & number.safe" }),
+  reports: byId.partial().merge({ "+": "reject", "follow?": "boolean" }),
+  deleteReport: byId,
   star: byUrl.merge({ "+": "reject", starred: "boolean" }),
   history: byUrl,
   openListing: byUrl,
@@ -32,7 +33,7 @@ const params = {
   setPreferences: type({ "+": "reject", value: saved, expected: saved }),
   browserStatus: empty,
   verification: empty,
-  focus: type({ "+": "reject", id: "number.integer > 0 & number.safe" }),
+  focus: byId,
   clearLogin: empty,
   close: empty,
   open: byUrl.merge({ "+": "reject", "login?": "boolean" }),

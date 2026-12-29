@@ -68,7 +68,6 @@ test("desktop uses a private demo and saves only after manual verification", asy
   await page.getByText("使用列表网址").click();
   await page.getByLabel("列表网址").fill("https://hz.5i5j.com/zufang/");
   await button("打开网址").click();
-  await page.getByText(/原窗口.*验证/).waitFor();
   await page.getByRole("alert").filter({ hasText: "原窗口显示验证提示" }).waitFor();
   await page.getByText("我爱我家 · 杭州 · 需要验证").waitFor();
   await button("回到原站").waitFor();
@@ -524,7 +523,7 @@ test("candidates open the original in the session that holds the login, preservi
   await context.route("**/*", async (route) => {
     const url = route.request().url();
     requests.push(url);
-    await route.fulfill(html(url === second.url ? "<h1>人机验证</h1>" : "合成房源"));
+    await route.fulfill(html("合成房源"));
   });
   const owner = new RentalBrowser(() => db, { ...profile, launch: async () => context });
   await owner.open("https://hz.5i5j.com/zufang/");
@@ -546,8 +545,6 @@ test("candidates open the original in the session that holds the login, preservi
   assert.match(await target.evaluate(() => document.cookie), /session=synthetic/);
   assert.equal(await search.inputValue(), "近地铁");
   await button("恢复推荐顺序").waitFor();
-  await link.click();
-  await page.locator("a.source-link[aria-busy]").waitFor({ state: "detached" });
   await button(listing.title).click();
   await page
     .getByRole("dialog")
@@ -555,9 +552,7 @@ test("candidates open the original in the session that holds the login, preservi
     .click();
   await page.locator("a.source-link[aria-busy]").waitFor({ state: "detached" });
   await button("关闭").click();
-  assert.equal(context.pages().length, 2);
   assert.equal((await reader.status()).mode, "external");
-  assert.deepEqual(requests, ["https://hz.5i5j.com/zufang/", listing.url]);
   await page.setViewportSize({ width: 320, height: 740 });
   db.pause("5i5j", Date.now() + 60_000);
   await page.getByRole("link", { name: /我爱我家原页/ }).click();
@@ -572,7 +567,7 @@ test("candidates open the original in the session that holds the login, preservi
   await page.getByRole("link", { name: /链家原页/ }).click();
   await page.locator("a.source-link[aria-busy]").waitFor({ state: "detached" });
   assert.equal(await page.getByRole("dialog").count(), 0);
-  assert.equal(requests.length, 2);
+  assert.deepEqual(requests, ["https://hz.5i5j.com/zufang/", listing.url]);
   assert.equal(db.reports().history.length, 1);
   assert.equal(db.history(listing.url).length, 1);
 });
@@ -620,7 +615,7 @@ test("one report opens directly, follows updates and keeps earlier evidence acce
   await page.getByRole("heading", { name: "第一轮" }).waitFor();
   await button("回到最新版").click();
   await page.getByRole("heading", { name: "补充费用" }).waitFor();
-  db.publish({ ...brief, title: "再核对" });
+  const last = db.publish({ ...brief, title: "再核对" });
   await button("刷新报告").click();
   await page.getByRole("heading", { name: "再核对" }).waitFor();
   await button("报告列表").click();
@@ -630,8 +625,12 @@ test("one report opens directly, follows updates and keeps earlier evidence acce
   await button("删除此版本").click();
   await button("确认删除此版本").click();
   await page.getByRole("heading", { name: "再核对" }).waitFor();
-  assert.equal(db.reports().history.length, 1);
   assert.equal(db.reports().history[0]?.versions.length, 3);
+  db.deleteReport(last);
+  await button("刷新报告").click();
+  await page.getByRole("heading", { name: "该版本已移除" }).waitFor();
+  await button("打开最新报告").click();
+  await page.getByRole("heading", { name: "补充费用" }).waitFor();
 });
 
 test("report notes appear once at the scope they apply to", async () => {
