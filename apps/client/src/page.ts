@@ -81,7 +81,9 @@ export async function inspect(
             control.closest(selectors.card)
           )
             return "manual";
+          control.scrollIntoView({ behavior: "instant", block: "nearest", inline: "nearest" });
           const rect = control.getBoundingClientRect();
+          if (rect.left >= innerWidth || rect.right <= 0) return "clipped";
           if (
             !control.contains(
               document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2),
@@ -125,6 +127,15 @@ export async function inspect(
     };
   if (!snapshot || page.url() !== url.href) return { report: handoff(platform), listings: [] };
   if (typeof snapshot === "string") {
+    if (snapshot === "clipped") {
+      return {
+        report: {
+          ...handoff(platform),
+          message: "登录入口在窗口外，请拉宽原窗口后手动点击「登录」。",
+        },
+        listings: [],
+      };
+    }
     const opened =
       snapshot === "clicked" &&
       (await page

@@ -209,6 +209,43 @@ test("5i5j reuses a login window opened separately without reading or reloading 
   assert.equal(page.url(), login);
 });
 
+test("5i5j reveals a clipped login control on an existing city homepage", async (t) => {
+  const home = "https://bj.5i5j.com/?source=example";
+  const { client, context, requests } = await session(t, (route) =>
+    route.fulfill(
+      html(`
+      <header style="width:1500px;text-align:right">
+        <span id="home-login-btn" onclick="document.querySelector('dialog').showModal()">登录</span>
+      </header>
+      <dialog><div>扫码登录</div><div>短信登录</div></dialog>`),
+    ),
+  );
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 900, height: 700 });
+  await page.goto(home);
+  const result = await client.open(woaiwojia, true);
+  assert.deepEqual(requests, [home]);
+  assert.match(result.message, /已打开登录弹窗/);
+  assert.ok(await page.locator("dialog").isVisible());
+  assert.equal((await client.open(woaiwojia)).state, "needs_human");
+  assert.equal(context.pages().length, 1);
+});
+
+test("an unreachable fixed header asks the user to widen the window without clicking", async (t) => {
+  const { client, requests, context } = await session(t, (route) =>
+    route.fulfill(
+      html(`
+      <span id="home-login-btn" style="position:fixed;left:120vw"
+        onclick="this.dataset.clicked='yes'">登录</span>`),
+    ),
+  );
+  const result = await client.open(woaiwojia, true);
+  assert.equal(result.state, "needs_human");
+  assert.match(result.message, /拉宽原窗口/);
+  assert.equal(await context.pages()[0]!.locator("[data-clicked]").count(), 0);
+  assert.deepEqual(requests, ["https://bj.5i5j.com/"]);
+});
+
 test("5i5j opens the city homepage dialog and never treats it as a rental list", async (t) => {
   const home = "https://bj.5i5j.com/";
   const url = "https://bj.5i5j.com/smart/zufang/?area=test";

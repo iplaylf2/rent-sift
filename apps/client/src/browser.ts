@@ -130,8 +130,12 @@ export class RentalBrowser {
         return this.#limit(platform) ?? handoff(platform);
       }
       for (const tab of tabs) {
-        if (this.#site(tab) !== site) continue;
-        const same = this.#requested.get(tab)?.url === target.href || tab.url() === target.href;
+        const current = new URL(tab.url());
+        const home = matchesLoginHome(site, current);
+        if (!home && this.#site(tab) !== site) continue;
+        const same = home
+          ? login && current.origin === target.origin
+          : this.#requested.get(tab)?.url === target.href || current.href === target.href;
         const { report } = await this.#inspect(tab, site, same ? action : "open");
         if (report.state !== "ready" || same) {
           if (!tab.isClosed()) await tab.bringToFront();
