@@ -42,7 +42,7 @@ import {
   type Query,
   type SavedListing,
 } from "./client.ts";
-import { Details } from "./Dialogs.tsx";
+import { Details, ListingSource } from "./Dialogs.tsx";
 import { Change, CityArt, Overview } from "./Overview.tsx";
 import { PreferenceEditor } from "./PreferenceEditor.tsx";
 import { Reports, ReportSession } from "./Reports.tsx";
@@ -363,10 +363,7 @@ function App() {
                             </button>
                           </td>
                           <td>
-                            <span class={`tag ${item().platform}`}>
-                              <i class="dot" />
-                              {platformName(item().platform)}
-                            </span>
+                            <ListingSource item={item()} demo={report().demo} />
                           </td>
                           <td class="price">{money(item().monthlyRent)}</td>
                           <td>

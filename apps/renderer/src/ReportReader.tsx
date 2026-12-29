@@ -11,7 +11,7 @@ import type { Desktop } from "@rent-sift/client";
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 
 import { criteria, date, money, platformName, type SavedListing } from "./client.ts";
-import { Details } from "./Dialogs.tsx";
+import { Details, ListingSource } from "./Dialogs.tsx";
 
 type Report = NonNullable<Desktop["reports"]["result"]["report"]>;
 type Capture = NonNullable<Report["capture"]>;
@@ -232,14 +232,15 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
                 <button
                   type="button"
                   class="listing"
+                  title="查看房源详情和租金记录"
                   onClick={() => setSelected(row().listing.url)}
                 >
                   {row().listing.title} <ChevronRight />
                 </button>
-                <span class={`source-name ${row().listing.platform}`}>
-                  <i class="dot" />
-                  {platformName(row().listing.platform)} · {row().listing.city}
-                </span>
+                <div class="source-name">
+                  <ListingSource item={row().listing} demo={props.demo} />
+                  <span>{row().listing.city}</span>
+                </div>
                 <div class="quote" title="报告生成时的挂牌月租">
                   <span>挂牌 </span>
                   <b class="price">{money(row().rent)}</b>

@@ -54,6 +54,7 @@ test("desktop uses a private demo and saves only after manual verification", asy
   await using app = await desktop(db, client);
   const { page, button } = app;
   await button("浏览示例").click();
+  assert.equal(await page.locator("a.source-link").count(), 0);
   await button("下一页").click();
   await button("上一页").and(page.locator(":enabled")).waitFor();
   await page.getByLabel("月租上限").fill("3000");
@@ -498,6 +499,82 @@ test("a saved collection opens its report and a later analysis can be read and a
   assert.equal(db.search().metrics.total, 2);
   assert.equal(db.reports().history.length, 1);
   assert.deepEqual(requests, ["https://hz.5i5j.com/zufang/"]);
+});
+
+test("candidates open the original in the session that holds the login, preserving the report", async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-sources-"));
+  using db = new Catalog(":memory:");
+  const second = {
+    ...listing,
+    url: "https://hz.5i5j.com/zufang/550.html",
+    platform: "5i5j",
+    title: "整租 · 临平",
+  };
+  db.save([listing, second]);
+  db.publish({
+    title: "两套整租",
+    summary: "先看西湖",
+    caveat: "挂牌月租",
+    candidates: [listing, second].map(({ url }) => ({ url, reason: "近地铁" })),
+  });
+  const profile = browserProfile(dir.path, true);
+  await using context = await profile.launch();
+  await context.setOffline(true);
+  const requests: string[] = [];
+  await context.route("**/*", async (route) => {
+    const url = route.request().url();
+    requests.push(url);
+    await route.fulfill(html(url === second.url ? "<h1>人机验证</h1>" : "合成房源"));
+  });
+  const owner = new RentalBrowser(() => db, { ...profile, launch: async () => context });
+  await owner.open("https://hz.5i5j.com/zufang/");
+  await context.addCookies([{ url: listing.url, name: "session", value: "synthetic" }]);
+  const reader = new RentalBrowser(() => db, browserProfile(dir.path, true));
+  await using app = await desktop(db, reader);
+  const { page, button } = app;
+  await button("找房报告").click();
+  const search = page.getByLabel("搜索报告内房源");
+  await search.fill("近地铁");
+  await button("按月租从低到高").click();
+  const link = page.getByRole("link", { name: /链家原页.*西湖/ });
+  assert.equal(await link.getAttribute("href"), listing.url);
+  await link.press("Enter");
+  await page.locator("a.source-link[aria-busy]").waitFor({ state: "detached" });
+  assert.equal(context.pages().length, 2);
+  const target = context.pages()[1]!;
+  assert.equal(target.url(), listing.url);
+  assert.match(await target.evaluate(() => document.cookie), /session=synthetic/);
+  assert.equal(await search.inputValue(), "近地铁");
+  await button("恢复推荐顺序").waitFor();
+  await link.click();
+  await page.locator("a.source-link[aria-busy]").waitFor({ state: "detached" });
+  await button(listing.title).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("link", { name: /链家原页/ })
+    .click();
+  await page.locator("a.source-link[aria-busy]").waitFor({ state: "detached" });
+  await button("关闭").click();
+  assert.equal(context.pages().length, 2);
+  assert.equal((await reader.status()).mode, "external");
+  assert.deepEqual(requests, ["https://hz.5i5j.com/zufang/", listing.url]);
+  await page.setViewportSize({ width: 320, height: 740 });
+  db.pause("5i5j", Date.now() + 60_000);
+  await page.getByRole("link", { name: /我爱我家原页/ }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("alert")
+    .filter({ hasText: /平台限流/ })
+    .waitFor();
+  await button("复制原始链接").waitFor();
+  await button("关闭").click();
+  await button("全部房源").click();
+  await page.getByRole("link", { name: /链家原页/ }).click();
+  await page.locator("a.source-link[aria-busy]").waitFor({ state: "detached" });
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  assert.equal(requests.length, 2);
+  assert.equal(db.reports().history.length, 1);
+  assert.equal(db.history(listing.url).length, 1);
 });
 
 test("one report opens directly, follows updates and keeps earlier evidence accessible", async () => {

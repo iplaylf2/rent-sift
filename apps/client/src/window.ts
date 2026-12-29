@@ -54,6 +54,10 @@ export async function openDesktop(
       return null;
     },
     history: ({ url }) => catalog().history(url),
+    openListing: async ({ url }) => {
+      await local().browser.openListing(url);
+      return null;
+    },
     remove: ({ url }) => {
       catalog().remove(url);
       return null;

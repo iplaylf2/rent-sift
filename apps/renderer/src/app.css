@@ -460,7 +460,7 @@ td:first-child {
   padding-left: 24px;
 }
 th:nth-child(2) {
-  width: 14%;
+  width: max(14%, 140px);
 }
 th:nth-child(3) {
   width: 14%;
@@ -525,6 +525,44 @@ button.listing:hover {
   width: 6px;
   height: 6px;
   margin-right: 5px;
+}
+.source-link {
+  display: inline-flex;
+  white-space: nowrap;
+  align-items: center;
+  color: color-mix(in srgb, var(--source) 63%, black);
+  background: color-mix(in srgb, var(--source) 9%, white);
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.4;
+  text-decoration: none;
+  border-radius: 7px;
+  padding-inline: 8px 6px;
+  min-height: 32px;
+  gap: 4px;
+  vertical-align: middle;
+}
+.source-link .dot {
+  width: 6px;
+  height: 6px;
+  margin: 0;
+}
+.source-link svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2;
+}
+.source-link:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--source) 16%, white);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.source-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.source-link[aria-busy] {
+  cursor: progress;
 }
 .up,
 .down {

@@ -26,6 +26,7 @@ const params = {
   deleteReport: type({ "+": "reject", id: "number.integer > 0 & number.safe" }),
   star: byUrl.merge({ "+": "reject", starred: "boolean" }),
   history: byUrl,
+  openListing: byUrl,
   remove: byUrl,
   demo: type({ "+": "reject", enabled: "boolean" }),
   setPreferences: type({ "+": "reject", value: saved, expected: saved }),
@@ -44,6 +45,7 @@ type Results = {
   search: Report & { demo: boolean; preferences: Preferences | null };
   star: null;
   history: History;
+  openListing: null;
   remove: null;
   demo: null;
   setPreferences: null;

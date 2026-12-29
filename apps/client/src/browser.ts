@@ -7,6 +7,7 @@ import {
   platformForLogin,
   platformForOrigin,
   platforms,
+  savedDetail,
 } from "@rent-sift/platforms";
 import { type Filters, type Listing, listingsByUrl, matches } from "@rent-sift/rentals";
 import type { BrowserContext, Page } from "patchright";
@@ -18,7 +19,8 @@ import { browserProfile } from "./profile.ts";
 const navigationInterval = 5_000;
 const minimumBackoff = 60_000;
 type Profile = ReturnType<typeof browserProfile>;
-type BrowserProfile = Omit<Profile, "verification"> & Partial<Pick<Profile, "verification">>;
+type BrowserProfile = Omit<Profile, "verification" | "details"> &
+  Partial<Pick<Profile, "verification" | "details">>;
 
 function retryAt(value: string | undefined) {
   const now = Date.now();
@@ -77,7 +79,13 @@ export class RentalBrowser {
 
   async #start() {
     const context = await this.#profile.launch();
+    const stop = await this.#profile.details
+      ?.listen((url) => this.openListing(url))
+      .catch(() => {
+        console.error("无法接收其他窗口的房源跳转请求。");
+      });
     context.once("close", () => {
+      stop?.();
       this.#verification.clear();
       this.#context = undefined;
     });
@@ -155,12 +163,34 @@ export class RentalBrowser {
     return result;
   }
 
+  async openListing(input: string) {
+    const detail = savedDetail(input);
+    if (!detail || !this.#catalog().hasListing(input, detail.site.id))
+      throw new Error("请从房源库选择有效的原站房源。");
+    if (!this.#context && this.#profile.status() === "external") {
+      if (!this.#profile.details) throw new Error("请在原平台窗口查看。");
+      await this.#profile.details.open(input);
+      return;
+    }
+    const result = await this.#navigate(detail.site, detail.url, "detail");
+    if (result.state !== "ready") throw new Error(result.message);
+  }
+
   async open(input: string, login = false): Promise<PageReport> {
     const url = new URL(input);
     const site = platformFor(url);
     if (!site) throw new Error("请输入支持平台的 HTTPS 租房列表网址。");
-    const platform = site.id;
     const target = login && site.login.onHomePage ? new URL("/", url) : url;
+    return this.#navigate(site, target, login ? "login" : "open");
+  }
+
+  async #navigate(
+    site: Platform,
+    target: URL,
+    mode: "open" | "login" | "detail",
+  ): Promise<PageReport> {
+    const platform = site.id;
+    const login = mode === "login";
     const action = login ? "login" : "open";
     const limit = this.#limit(platform);
     if (limit) return limit;
@@ -193,10 +223,13 @@ export class RentalBrowser {
         const current = new URL(tab.url());
         if (this.#site(tab, current) !== site) continue;
         const same =
-          platformForDetail(current) !== site &&
-          (matchesLoginHome(site, current)
-            ? login && current.origin === target.origin
-            : this.#requested.get(tab)?.url === target.href || current.href === target.href);
+          mode === "detail"
+            ? current.origin === target.origin && current.pathname === target.pathname
+            : platformForDetail(current) !== site &&
+              (matchesLoginHome(site, current)
+                ? login && current.origin === target.origin
+                : this.#requested.get(tab)?.url === target.href || current.href === target.href);
+        if (mode === "detail" && !same && platformForDetail(current) === site) continue;
         const { report } = await this.#inspect(tab, site, same ? action : "open");
         if (report.state !== "ready" || same) {
           if (!tab.isClosed()) await tab.bringToFront();
@@ -210,7 +243,10 @@ export class RentalBrowser {
             platform,
             state: "busy",
             retryAfterSeconds: Math.ceil(remaining / 1000),
-            message: "打开过于频繁，请使用现有页面。",
+            message:
+              mode === "detail"
+                ? `打开较快，请在 ${Math.ceil(remaining / 1000)} 秒后再点原页。`
+                : "打开过于频繁，请使用现有页面。",
           }
         );
       }
@@ -227,6 +263,7 @@ export class RentalBrowser {
       }
       this.#requested.set(page, { site, url: target.href });
       try {
+        if (mode === "detail") await page.bringToFront();
         await page.goto(target.href, { waitUntil: "domcontentloaded" });
       } catch {
         return (
@@ -240,7 +277,13 @@ export class RentalBrowser {
       if (login && page.url() === target.href && !this.#denied.has(page)) {
         await waitForVisible(page.locator(site.login.entry), 3000);
       }
-      return (await this.#inspect(page, site, action)).report;
+      const { report } = await this.#inspect(page, site, action);
+      if (mode === "detail" && report.state === "ready") {
+        const final = new URL(page.url());
+        if (final.origin !== target.origin || final.pathname !== target.pathname)
+          return handoff(platform, "平台跳转到了其他页面，请在原窗口确认房源是否仍在租。");
+      }
+      return report;
     } finally {
       this.#opening = false;
     }

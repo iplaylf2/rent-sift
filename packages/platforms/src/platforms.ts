@@ -131,6 +131,13 @@ export function platformForDetail(url: URL) {
   return platforms.find((site) => matchesOrigin(site, url) && site.detailPath.test(url.pathname));
 }
 
+export function savedDetail(input: string) {
+  const url = URL.parse(input);
+  if (!url || input !== url.origin + url.pathname) return undefined;
+  const site = platformForDetail(url);
+  return site && { site, url };
+}
+
 export function platformForOrigin(url: URL) {
   return platforms.find((site) => matchesOrigin(site, url));
 }

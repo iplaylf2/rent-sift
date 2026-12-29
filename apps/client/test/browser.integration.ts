@@ -125,6 +125,42 @@ test("a platform redirect can show verification without becoming a list or expos
   assert.deepEqual(client.verification().platforms, []);
 });
 
+test("a manual listing jump only opens saved platform details and stops at verification", async (t) => {
+  const { client, db, requests, context } = await session(t, (route) =>
+    route.fulfill(html("<dialog open>安全验证</dialog>")),
+  );
+  const url = woaiwojia + "200.html";
+  const item = {
+    url,
+    city: "北京",
+    platform: "5i5j",
+    title: "整租·西苑",
+    details: "两居",
+    monthlyRent: 3600,
+    rentalType: null,
+    bedrooms: 2,
+  };
+  const bad = [
+    woaiwojia,
+    url + "?tracking=yes",
+    url + "#hash",
+    lianjia + "BJ100.html",
+    "https://unknown.invalid/zufang/200.html",
+  ];
+  db.save([item, ...bad.map((target) => ({ ...item, url: target }))]);
+  for (const target of [...bad, woaiwojia + "500.html"]) {
+    await assert.rejects(client.openListing(target), /有效的原站房源/);
+  }
+  assert.equal(context.pages().length, 0);
+  await assert.rejects(client.openListing(url), /验证/);
+  assert.deepEqual(client.verification().platforms, ["5i5j"]);
+  await assert.rejects(client.openListing(url), /验证/);
+  assert.equal(context.pages().length, 1);
+  assert.deepEqual(requests, [url]);
+  assert.equal(db.reports().history.length, 0);
+  await assert.rejects(client.collect({}), /请先打开租房列表/);
+});
+
 test("a detail challenge pauses just that platform and details never count as lists", async (t) => {
   const detail = `${lianjia}BJ100.html`;
   const { client, context, requests } = await session(t, (route) => {

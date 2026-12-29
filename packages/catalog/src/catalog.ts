@@ -270,6 +270,12 @@ export class Catalog {
     this.#db.prepare("DELETE FROM brief WHERE id=?").run(id);
   }
 
+  hasListing(url: string, platform: string) {
+    return !!this.#db
+      .prepare("SELECT 1 FROM listing WHERE url=? AND platform=?")
+      .get(url, platform);
+  }
+
   star(url: string, starred: boolean) {
     this.#db.prepare("UPDATE listing SET starred = ? WHERE url = ?").run(Number(starred), url);
   }

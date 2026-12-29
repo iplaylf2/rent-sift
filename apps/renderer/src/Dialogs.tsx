@@ -1,5 +1,6 @@
-import { Check, Copy, Trash2, X } from "@lucide/solid";
-import { createMemo, createSignal, For, Loading, onSettled, type Element } from "solid-js";
+import { ArrowUpRight, Check, Copy, LoaderCircle, Trash2, X } from "@lucide/solid";
+import { savedDetail } from "@rent-sift/platforms";
+import { createMemo, createSignal, For, Loading, onSettled, Show, type Element } from "solid-js";
 
 import { call, date, errorText, money, platformName, type SavedListing } from "./client.ts";
 import { Change } from "./Overview.tsx";
@@ -26,6 +27,86 @@ export function Dialog(props: { title: string; onClose: () => void; children: El
   );
 }
 
+function CopySource(props: { url: string; error: (message: string) => void }) {
+  const [copied, setCopied] = createSignal(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(props.url);
+      props.error("");
+      setCopied(true);
+    } catch {
+      props.error(`无法自动复制，请手动复制 ${props.url}`);
+    }
+  }
+  return (
+    <button type="button" class="primary" onClick={() => void copy()}>
+      {copied() ? <Check /> : <Copy />}
+      {copied() ? "已复制" : "复制原始链接"}
+    </button>
+  );
+}
+
+export function ListingSource(props: {
+  item: SavedListing;
+  demo: boolean;
+  onError?: (message: string) => void;
+}) {
+  const [pending, setPending] = createSignal(false);
+  const [error, setError] = createSignal("");
+  const name = () => platformName(props.item.platform);
+  const supported = () =>
+    !props.demo && savedDetail(props.item.url)?.site.id === props.item.platform;
+  async function open(event: MouseEvent) {
+    if (event.button > 1) return;
+    event.preventDefault();
+    if (pending()) return;
+    setPending(true);
+    try {
+      await call("openListing", { url: props.item.url });
+      props.onError?.("");
+    } catch (e) {
+      (props.onError ?? setError)(errorText(e));
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <Show
+      when={supported()}
+      fallback={
+        <span class={`tag ${props.item.platform}`}>
+          <i class="dot" />
+          {name()}
+        </span>
+      }
+    >
+      <a
+        class={`source-link ${props.item.platform}`}
+        href={props.item.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={`在平台浏览器中打开${name()}原页`}
+        aria-label={`${name()}原页，在平台浏览器中打开${props.item.title}`}
+        aria-busy={pending() ? "true" : undefined}
+        onClick={(event) => void open(event)}
+        onAuxClick={(event) => void open(event)}
+      >
+        <i class="dot" />
+        {name()}原页
+        {pending() ? <LoaderCircle class="spin" /> : <ArrowUpRight />}
+      </a>
+      <Show when={error()}>
+        <Dialog title={name() + "原页"} onClose={() => setError("")}>
+          <p role="alert">{error()}</p>
+          <div class="actions">
+            <CopySource url={props.item.url} error={setError} />
+          </div>
+        </Dialog>
+      </Show>
+    </Show>
+  );
+}
+
 export function Details(props: {
   item: SavedListing;
   demo: boolean;
@@ -34,7 +115,6 @@ export function Details(props: {
   refresh: () => void;
 }) {
   const [confirm, setConfirm] = createSignal(false);
-  const [copied, setCopied] = createSignal(false);
   const [error, setError] = createSignal("");
   const history = createMemo(() => call("history", { url: props.item.url }));
 
@@ -52,22 +132,13 @@ export function Details(props: {
     }
   }
 
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(props.item.url);
-      setError("");
-      setCopied(true);
-    } catch {
-      setError(`无法自动复制，请手动复制 ${props.item.url}`);
-    }
-  }
-
   return (
     <Dialog title="房源详情" onClose={props.onClose}>
       {props.navigation}
       <h3>{props.item.title}</h3>
       <p>
-        {props.item.city} · {platformName(props.item.platform)} · {props.item.details}
+        <ListingSource item={props.item} demo={props.demo} onError={setError} /> · {props.item.city}{" "}
+        · {props.item.details}
       </p>
       <div class="big">
         {money(props.item.monthlyRent)}
@@ -96,12 +167,7 @@ export function Details(props: {
           <Trash2 />
           {confirm() ? "确认删除房源和租金记录" : "移出房源库"}
         </button>
-        {!props.demo && (
-          <button type="button" class="primary" onClick={() => void copy()}>
-            {copied() ? <Check /> : <Copy />}
-            {copied() ? "已复制" : "复制原始链接"}
-          </button>
-        )}
+        {!props.demo && <CopySource url={props.item.url} error={setError} />}
       </div>
     </Dialog>
   );
