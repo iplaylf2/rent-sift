@@ -5,13 +5,11 @@ import { join, win32 } from "node:path";
 
 const pipe = (id: string) => win32.join("\\\\.\\pipe", "rent-sift-" + id);
 
-// Only the browser profile owner listens. Use a local pipe, never a TCP port.
-// The only request is a saved listing URL, checked again by the owner.
 export function detailChannel(root: string) {
   const windows = process.platform === "win32";
   const socket = join(root, "detail.sock");
   const marker = join(root, "detail.pipe");
-  const unavailable = "无法连接已打开的平台浏览器。请保留原窗口，可从房源详情复制链接。";
+  const unavailable = "无法连接平台浏览器。请保留原窗口，可复制链接。";
 
   return {
     async listen(open: (url: string) => Promise<void>) {

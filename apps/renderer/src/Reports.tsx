@@ -217,7 +217,7 @@ export function Reports(props: {
             <section class="box no-report">
               <FileText />
               <h2>{history().length ? "该版本已移除" : "还没有找房报告"}</h2>
-              {!history().length && <p>保存房源后可查看采集记录，也可让 Agent 发布找房分析。</p>}
+              {!history().length && <p>采集后可查看记录，也可让 Agent 发布找房分析。</p>}
               <button type="button" onClick={() => void load()}>
                 <RefreshCw />
                 {history().length ? "打开最新报告" : "刷新报告"}
@@ -438,10 +438,8 @@ export function Reports(props: {
         {(item) => (
           <Dialog title={deleteLabel()} onClose={() => setDeleting(undefined)}>
             <p>
-              删除「{item.title}」后无法恢复。
-              {latest()?.versions.length
-                ? "其他版本和房源都会保留。"
-                : "房源、收藏和租金记录都会保留。"}
+              删除「{item.title}」后无法恢复。房源{latest()?.versions.length ? "和其他版本" : ""}
+              会保留。
             </p>
             <div class="actions">
               <button type="button" onClick={() => setDeleting(undefined)}>

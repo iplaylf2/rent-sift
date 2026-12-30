@@ -13,7 +13,6 @@ export function browserProfile(directory = dataDirectory(), headless = false) {
   const root = join(directory, "rent-sift-chromium");
   const profile = join(root, "profile");
   const lockFile = join(root, "lock.sqlite3");
-  // Only the profile lease holder writes these empty signals. No page or account data.
   const signals = platforms.map(({ id }) => ({ id, path: join(root, `verify-${id}`) }));
   function clearSignals() {
     for (const { path } of signals) {

@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from "node:util";
 import { type Listing, listingsByUrl, type Preferences, preferences } from "@rent-sift/rentals";
 
 import { readBrief, reportSchema, tables, writeBrief } from "./brief-store.ts";
-import { type capture, draft } from "./briefs.ts";
+import type { capture, draft } from "./briefs.ts";
 import * as rows from "./report.ts";
 
 export function dataDirectory() {
@@ -206,9 +206,8 @@ export class Catalog {
     });
   }
 
-  save(listings: Listing[] | ReadonlyMap<string, Listing>, seen = Date.now()) {
-    const batch = Array.isArray(listings) ? listingsByUrl(listings) : listings;
-    if (!batch.size) return 0;
+  save(listings: Listing[], seen = Date.now()) {
+    const batch = listingsByUrl(listings);
     return this.#transaction("BEGIN IMMEDIATE", () => this.#upsert(batch, seen).length);
   }
 
@@ -247,8 +246,8 @@ export class Catalog {
         .join(" · ");
       const reportId = writeBrief(this.#db, {
         title,
-        summary: `保存 ${saved} 套，其中新增 ${added} 套，更新 ${saved - added} 套。`,
-        caveat: "仅采集本次已打开列表中的房源。看房时间与入住时间需分别核实。",
+        summary: `新增 ${added} 套，更新 ${saved - added} 套。`,
+        caveat: "看房时间和入住时间需分别核实。",
         candidates: entries.map(({ url }) => ({ url })),
         capture: { ...stats, saved, added },
       });
@@ -257,7 +256,7 @@ export class Catalog {
   }
 
   publish(input: typeof draft.infer) {
-    return this.#transaction("BEGIN IMMEDIATE", () => writeBrief(this.#db, draft.assert(input)));
+    return this.#transaction("BEGIN IMMEDIATE", () => writeBrief(this.#db, input));
   }
 
   reports(id?: number, follow = false) {
@@ -321,14 +320,13 @@ export class Catalog {
     return { from, values };
   }
 
-  snapshots(query: Search, limit: number) {
+  snapshots(query: Search) {
     const { from, values } = this.#selection(query);
     const rowsToShare = this.#db
       .prepare(`
       SELECT url, platform, city, title, details, monthlyRent, rentalType, bedrooms, lastSeen
-      ${from} ORDER BY ${orders[query.order ?? "recent"]} LIMIT ?`)
-      .all(...values, limit + 1);
-    if (rowsToShare.length > limit) throw new Error(`一次最多导出 ${limit} 套，请先缩小筛选范围。`);
+      ${from} ORDER BY ${orders[query.order ?? "recent"]}`)
+      .all(...values);
     return rows.snapshot.array().assert(rowsToShare);
   }
 

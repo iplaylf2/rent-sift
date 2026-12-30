@@ -18,9 +18,7 @@ import { browserProfile } from "./profile.ts";
 
 const navigationInterval = 5_000;
 const minimumBackoff = 60_000;
-type Profile = ReturnType<typeof browserProfile>;
-type BrowserProfile = Omit<Profile, "verification" | "details"> &
-  Partial<Pick<Profile, "verification" | "details">>;
+type BrowserProfile = ReturnType<typeof browserProfile>;
 
 function retryAt(value: string | undefined) {
   const now = Date.now();
@@ -58,8 +56,7 @@ export class RentalBrowser {
   }
 
   verification() {
-    if (!this.#context)
-      return { platforms: this.#profile.verification?.external() ?? [], external: true };
+    if (!this.#context) return { platforms: this.#profile.verification.external(), external: true };
     return { platforms: [...new Set(this.#verification.values())], external: false };
   }
 
@@ -70,8 +67,8 @@ export class RentalBrowser {
     if (platform) this.#verification.set(page, platform);
     try {
       if (previous && ![...this.#verification.values()].includes(previous))
-        this.#profile.verification?.set(previous, false);
-      if (platform) this.#profile.verification?.set(platform, true);
+        this.#profile.verification.set(previous, false);
+      if (platform) this.#profile.verification.set(platform, true);
     } catch {
       console.error("无法共享验证提示，请在原窗口检查。");
     }
@@ -80,7 +77,7 @@ export class RentalBrowser {
   async #start() {
     const context = await this.#profile.launch();
     const stop = await this.#profile.details
-      ?.listen((url) => this.openListing(url))
+      .listen((url) => this.openListing(url))
       .catch(() => {
         console.error("无法接收其他窗口的房源跳转请求。");
       });
@@ -167,7 +164,6 @@ export class RentalBrowser {
     if (!detail || !this.#catalog().hasListing(input, detail.site.id))
       throw new Error("请从房源库选择有效的原站房源。");
     if (!this.#context && this.#profile.status() === "external") {
-      if (!this.#profile.details) throw new Error("请在原平台窗口查看。");
       await this.#profile.details.open(input);
       return;
     }

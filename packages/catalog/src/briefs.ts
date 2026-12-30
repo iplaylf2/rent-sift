@@ -8,19 +8,19 @@ const text = type(/\S/);
 const candidate = type({
   "+": "reject",
   url: listing.get("url").describe("房源库中已有的详情链接"),
-  reason: text.describe("说明这套房源相对其他候选的优势和已知取舍，区分挂牌说法和已核实事实"),
-  "caution?": text.describe("仅写这套房源特有、会改变选择的风险及需要追问的问题。没有就省略"),
+  reason: text.describe("比较优劣，区分挂牌说法和已核实事实"),
+  "caution?": text.describe("仅写该房源特有且影响选择的风险或疑问"),
 });
 
 export const draft = type({
   "+": "reject",
   "target?": type("number.integer > 0 & number.safe | 'new'").describe(
-    "默认更新今天最近的找房分析。指定报告编号可继续更新该需求，只有独立需求才传 new",
+    "默认更新今天最近的分析。可指定报告编号，独立需求传 new",
   ),
   title: text,
   summary: text.describe("结合用户目标给出结论和下一步建议"),
-  caveat: text.describe("交代信息来源、时效和采集限制。所有候选都要核实的事项只在这里写一次"),
-  candidates: candidate.array().describe("按建议查看的顺序排列，没有合适房源时传空数组"),
+  caveat: text.describe("来源、时效、采集限制和共同待核实事项"),
+  candidates: candidate.array().describe("按推荐顺序，无合适房源时传空数组"),
 });
 
 export const capture = type({

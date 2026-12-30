@@ -9,7 +9,7 @@ import { chromium } from "patchright";
 import { RentalBrowser } from "./browser.ts";
 import { dispatcher } from "./commands.ts";
 import { createDemo } from "./demo.ts";
-import { exportListings, importListings } from "./sharing.ts";
+import { importListings } from "./sharing.ts";
 
 const origin = "https://rent-sift.invalid";
 const assets = new Map<string, [string, string]>([
@@ -45,7 +45,7 @@ export async function openDesktop(
       demo: !!demo,
       preferences: catalog().getPreferences(),
     }),
-    exportListings: (query) => exportListings(local().db, query),
+    exportListings: (query) => local().db.snapshots(query),
     importListings: ({ text, preview }) => importListings(local().db, text, preview),
     reports: ({ id, follow }) => catalog().reports(id, follow),
     deleteReport: ({ id }) => {

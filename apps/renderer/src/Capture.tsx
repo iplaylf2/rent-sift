@@ -52,7 +52,7 @@ export function VerificationNotice(props: { check: () => void; tabs?: Tab[] | un
           <div>
             {notice()?.external
               ? "检查原窗口后，回到发起采集的会话确认。"
-              : "请检查原窗口，确认后手动继续。"}
+              : "确认原窗口状态后手动继续。"}
           </div>
         </div>
         <Show when={!notice()?.external}>
@@ -207,7 +207,7 @@ export function Capture(props: {
           const names = [...new Set(cleared.map((tab) => platformName(tab.platform)))];
           setMessages((existing) => [
             ...existing,
-            `${names.join("、")} · 当前未见验证提示。请确认原站状态后手动继续。`,
+            `${names.join("、")} · 当前未见验证提示，确认后手动继续。`,
           ]);
         }
         setStatus(current);
@@ -291,7 +291,7 @@ export function Capture(props: {
                   <Globe />
                   <div>
                     <strong>平台浏览器已在其他窗口打开</strong>
-                    <p>请在原会话采集，或结束原会话的浏览后刷新状态。</p>
+                    <p>请在原会话采集，或「结束浏览」后刷新。</p>
                   </div>
                 </section>
               }
@@ -425,7 +425,7 @@ export function Capture(props: {
           </div>
           {confirm() && status()?.mode === "saved" && (
             <div class="clear-profile">
-              <p>清除后，所有平台的登录状态和浏览记录将被移除，房源和偏好会保留。</p>
+              <p>清除所有平台的登录资料和浏览记录，保留房源和偏好。</p>
               <button type="button" onClick={() => setConfirm(false)}>
                 取消
               </button>

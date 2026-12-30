@@ -103,7 +103,6 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
             .includes(needle),
       );
     if (low()) rows.sort((a, b) => (a.rent ?? Infinity) - (b.rent ?? Infinity));
-    // Only consecutive results can share a local note. Count the whole run before pagination.
     let group: { id: string; count: number; text: string } | undefined;
     return rows.map((row) => {
       const text = row.caution;
@@ -200,11 +199,7 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
         <For
           each={matches().slice(0, limit())}
           keyed={(row) => row.listing.url}
-          fallback={
-            <li class="blank">
-              {items().length ? "没有匹配的房源，试试其他关键词" : "这份报告没有可查看的房源"}
-            </li>
-          }
+          fallback={<li class="blank">{items().length ? "没有匹配的房源" : "暂无房源"}</li>}
         >
           {(row) => (
             <li class="compare-row" aria-describedby={row().describedBy}>
@@ -251,7 +246,9 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
                   <Heart fill={row().listing.starred ? "currentColor" : "none"} />
                 </button>
               </div>
-              <p class="reason">{row().reason ?? (row().listing.details || "暂无描述")}</p>
+              <Show when={row().reason ?? row().listing.details}>
+                {(text) => <p class="reason">{text()}</p>}
+              </Show>
               {row().note?.count === 1 && <p class="caution">{row().caution}</p>}
               {collected() && row().listing.lastSeen > props.report.created && (
                 <p class="updated">房源库更新于 {date(row().listing.lastSeen)}</p>

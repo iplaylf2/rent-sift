@@ -1,5 +1,6 @@
 import { Copy, Download, FileJson } from "@lucide/solid";
 import type { Desktop } from "@rent-sift/client";
+import { savedDetail } from "@rent-sift/platforms";
 import { checkShareSize, shareFormat } from "@rent-sift/rentals/share";
 import { createSignal, For, onSettled, Show } from "solid-js";
 
@@ -8,6 +9,7 @@ import { Dialog } from "./Dialogs.tsx";
 
 type Snapshot = Desktop["exportListings"]["result"][number];
 type Summary = Desktop["importListings"]["result"];
+type Preview = Summary & { text: string };
 
 declare function showSaveFilePicker(options: {
   suggestedName: string;
@@ -36,7 +38,11 @@ async function saveFile(listings: Snapshot[]) {
   const handle = await showSaveFilePicker({
     suggestedName: `rent-sift-${listings.length}套.json`,
     types: [{ description: "Rent Sift 房源", accept: { "application/json": [".json"] } }],
+  }).catch((e: unknown) => {
+    if (e instanceof DOMException && e.name === "AbortError") return;
+    throw e;
   });
+  if (!handle) return undefined;
   const stream = await handle.createWritable();
   await stream.write(file);
   await stream.close();
@@ -89,22 +95,23 @@ export function ExportListings(props: { query: Query; onClose: () => void }) {
     setStatus("");
     setBusy(true);
     try {
+      if (picked.some((item) => savedDetail(item.url)?.site.id !== item.platform))
+        throw new Error("选中的房源包含无效链接。");
       if (format === "text") {
         await navigator.clipboard.writeText(shareText(picked));
-        setStatus(`已复制 ${picked.length} 套房源，可直接粘贴到聊天窗口。`);
+        setStatus(`已复制 ${picked.length} 套房源。`);
       } else {
         const name = await saveFile(picked);
-        setStatus(`已将 ${picked.length} 套房源保存到 ${name}。`);
+        if (name) setStatus(`已保存 ${picked.length} 套 · ${name}`);
       }
     } catch (e) {
-      if (e instanceof DOMException && e.name === "AbortError") return;
-      if (e instanceof DOMException)
-        setError(
-          format === "text"
-            ? "无法复制，请检查剪贴板权限。"
-            : "无法保存文件，请检查写入权限和剩余空间。",
-        );
-      else setError(errorText(e));
+      setError(
+        e instanceof DOMException && e.name === "NotAllowedError"
+          ? format === "text"
+            ? "请允许写入剪贴板。"
+            : "请选择可写入的位置。"
+          : errorText(e),
+      );
     } finally {
       setBusy(false);
     }
@@ -113,9 +120,7 @@ export function ExportListings(props: { query: Query; onClose: () => void }) {
   const all = () => selected().size === items().length;
   return (
     <Dialog title="导出房源" onClose={props.onClose}>
-      <p>
-        可跨页勾选当前筛选结果。分享内容包括房源描述、报价、采集时间和原始链接，不含收藏标记、历史报价、偏好或报告。
-      </p>
+      <p>仅分享房源信息、当前报价、采集时间和原始链接。</p>
       <Show when={items().length}>
         <div class="spread">
           <strong>
@@ -181,41 +186,36 @@ export function ExportListings(props: { query: Query; onClose: () => void }) {
   );
 }
 
+async function readFile(file: File) {
+  checkShareSize(file.size);
+  const bytes = await file.arrayBuffer();
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error("请选择 UTF-8 编码的房源文件。");
+  }
+}
+
 export function ImportListings(props: { onClose: () => void; onImport: () => void }) {
   const [filename, setFilename] = createSignal("");
-  const [preview, setPreview] = createSignal<Summary>();
+  const [preview, setPreview] = createSignal<Preview>();
   const [result, setResult] = createSignal<Summary>();
   const [error, setError] = createSignal("");
   const [busy, setBusy] = createSignal(false);
-  let text = "";
 
-  async function read(file: File) {
-    setFilename(file.name);
-    setPreview(undefined);
+  async function submit(source: File | Preview) {
     setError("");
     setBusy(true);
     try {
-      checkShareSize(file.size);
-      const bytes = await file.arrayBuffer();
-      try {
-        text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      } catch {
-        throw new Error("文件编码无效，请选择 UTF-8 格式的房源文件。");
+      if (source instanceof File) {
+        setFilename(source.name);
+        setPreview(undefined);
+        const text = await readFile(source);
+        setPreview({ text, ...(await call("importListings", { text, preview: true })) });
+      } else {
+        setResult(await call("importListings", { text: source.text, preview: false }));
+        props.onImport();
       }
-      setPreview(await call("importListings", { text, preview: true }));
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function save() {
-    setBusy(true);
-    setError("");
-    try {
-      setResult(await call("importListings", { text, preview: false }));
-      props.onImport();
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -233,7 +233,7 @@ export function ImportListings(props: { onClose: () => void; onImport: () => voi
               已导入 {result()?.added} 套，跳过 {result()?.skipped} 条重复记录。
             </output>
             <div class="actions">
-              <span class="muted">已保留原采集时间</span>
+              <span class="muted">保留原采集时间</span>
               <button type="button" class="primary" onClick={props.onClose}>
                 查看全部房源
               </button>
@@ -241,7 +241,7 @@ export function ImportListings(props: { onClose: () => void; onImport: () => voi
           </>
         }
       >
-        <p>选择 Rent Sift 导出的 JSON 文件。导入时跳过重复链接，保留本机记录，不访问原站。</p>
+        <p>按详情链接去重，保留本机记录。导入不会访问原站。</p>
         <label class="share-file">
           <FileJson />
           选择文件
@@ -254,7 +254,7 @@ export function ImportListings(props: { onClose: () => void; onImport: () => voi
             onChange={(event) => {
               const file = event.currentTarget.files?.[0];
               event.currentTarget.value = "";
-              if (file) void read(file);
+              if (file) void submit(file);
             }}
           />
         </label>
@@ -273,7 +273,7 @@ export function ImportListings(props: { onClose: () => void; onImport: () => voi
                   type="button"
                   class="primary"
                   disabled={!info.added || busy()}
-                  onClick={() => void save()}
+                  onClick={() => void submit(info)}
                 >
                   确认导入
                 </button>

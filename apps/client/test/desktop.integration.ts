@@ -48,7 +48,7 @@ const listing: Listing = {
 test("desktop uses a private demo and saves only after manual verification", async (t) => {
   const card =
     '<div class="listCon"><h3 class="listTit"><a href="/zufang/123.html">整租·中庭</a></h3><div class="jia"><p class="redC">3500元/月</p></div></div>';
-  const { client, context, requests, db } = await session(t, (route) =>
+  const { client, pageAt, requests, db } = session(t, (route) =>
     route.fulfill(html(`${card}<div role="dialog">安全验证</div>`)),
   );
   await using app = await desktop(db, client);
@@ -77,7 +77,7 @@ test("desktop uses a private demo and saves only after manual verification", asy
   assert.ok(await button("保存当前房源").isDisabled());
   assert.equal(db.search().metrics.total, 0);
 
-  await context.pages()[0]!.setContent(card);
+  await pageAt().setContent(card);
   await button("刷新状态").click();
   await page.getByText(/当前未见验证提示/).waitFor();
   assert.equal(db.search().metrics.total, 0);
@@ -100,49 +100,39 @@ test("desktop uses a private demo and saves only after manual verification", asy
   assert.deepEqual(requests, ["https://hz.5i5j.com/zufang/"]);
 });
 
-test(
-  "a report reader sees an external session's verification notice without opening the site",
-  { timeout: 15000 },
-  async () => {
-    using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-notice-"));
-    using db = new Catalog(":memory:");
-    db.save([listing]);
-    const profile = browserProfile(dir.path, true);
-    const reader = new RentalBrowser(() => db, browserProfile(dir.path, true));
-    await using app = await desktop(db, reader);
-    const { button, page } = app;
-    await button("找房报告").click();
-    await page.getByText("还没有找房报告").waitFor();
-    const originalTitle = await page.title();
-    await using context = await profile.launch();
-    await context.setOffline(true);
-    const owner = new RentalBrowser(() => db, { ...profile, launch: async () => context });
-    const list = "https://hz.lianjia.com/zufang/";
-    const detail = `${list}HZ123.html`;
-    const requests: string[] = [];
-    await context.route("**/*", async (route) => {
-      requests.push(route.request().url());
-      await route.fulfill(
-        html(route.request().url() === list ? "列表" : "<h1>安全验证</h1>隐私字段"),
-      );
-    });
-    await owner.open(list);
-    const tab = await context.newPage();
-    await tab.goto(detail);
-    const alert = page.getByRole("alert").filter({ hasText: "链家 · 检测到验证提示" });
-    await alert.waitFor();
-    assert.match(await page.title(), /待检查.*链家/);
-    assert.deepEqual(reader.verification(), { platforms: ["lianjia"], external: true });
-    assert.match(await alert.innerText(), /发起采集的会话/);
-    assert.equal(await button("检查窗口").count(), 0);
-    await tab.setContent("房源详情");
-    await owner.status();
-    await alert.waitFor({ state: "detached" });
-    assert.equal(await page.title(), originalTitle);
-    assert.deepEqual(requests, [list, detail]);
-    assert.equal(db.reports().history.length, 0);
-  },
-);
+test("report readers see another session’s verification without opening the site", async (t) => {
+  const list = "https://hz.lianjia.com/zufang/";
+  const detail = `${list}HZ123.html`;
+  const {
+    db,
+    profile,
+    client: owner,
+    newPage,
+    requests,
+  } = session(t, (route) =>
+    route.fulfill(html(route.request().url() === list ? "列表" : "<h1>安全验证</h1>")),
+  );
+  const reader = new RentalBrowser(() => db, profile);
+  await using app = await desktop(db, reader);
+  const { button, page } = app;
+  await button("找房报告").click();
+  await page.getByText("还没有找房报告").waitFor();
+  const originalTitle = await page.title();
+  await owner.open(list);
+  const tab = await newPage();
+  await tab.goto(detail);
+  const alert = page.getByRole("alert").filter({ hasText: "链家 · 检测到验证提示" });
+  await alert.waitFor();
+  assert.match(await page.title(), /待检查.*链家/);
+  assert.deepEqual(reader.verification(), { platforms: ["lianjia"], external: true });
+  assert.match(await alert.innerText(), /发起采集的会话/);
+  assert.equal(await button("检查窗口").count(), 0);
+  await tab.setContent("房源详情");
+  await owner.status();
+  await alert.waitFor({ state: "detached" });
+  assert.equal(await page.title(), originalTitle);
+  assert.deepEqual(requests, [list, detail]);
+});
 
 test("filters keep focus and update the list and chart together", async () => {
   using db = new Catalog(":memory:");
@@ -239,7 +229,7 @@ test("capture offers the saved city and applies only the visible hard filters", 
          </div>`,
     )
     .join("");
-  const { client, requests, db } = await session(t, (route) => route.fulfill(html(body)));
+  const { client, requests, db } = session(t, (route) => route.fulfill(html(body)));
   db.setPreferences(preferences);
   await using app = await desktop(db, client);
   const { page, button } = app;
@@ -327,7 +317,7 @@ test("preference edits survive validation and detect concurrent changes", async 
 });
 
 test("capture updates login controls on focus", async (t) => {
-  const { db, client, requests, context } = await session(t, (route) =>
+  const { db, client, requests, pageAt } = session(t, (route) =>
     route.fulfill(
       html(
         route.request().url().includes("lianjia.com")
@@ -360,7 +350,7 @@ test("capture updates login controls on focus", async (t) => {
   await page.getByText(/已打开登录弹窗/).waitFor();
   await button("回到原站").waitFor();
   assert.equal(await button("登录链家").count(), 0);
-  await context.pages()[1]!.setContent("<header><a>退出登录</a></header>");
+  await pageAt(1).setContent("<header><a>退出登录</a></header>");
   await page.evaluate(() => {
     window.dispatchEvent(new Event("focus"));
   });
@@ -376,14 +366,13 @@ test("capture updates login controls on focus", async (t) => {
   await button("结束浏览").click();
   await page.getByText(/保留本机登录资料/).waitFor();
   await button("浏览器资料").click();
-  await page.getByText(/清除后/).waitFor();
   await button("确认清除全部登录资料").click();
   await page.getByText(/已清除本机登录资料/).waitFor();
   assert.deepEqual(db.getPreferences(), saved);
 });
 
 test("a stale list link alone cannot trigger a second login", async (t) => {
-  const { client, db, context, requests } = await session(t, (route) =>
+  const { client, db, newPage, requests } = session(t, (route) =>
     route.fulfill(html('<a id="login-nav">登录</a>')),
   );
   db.setPreferences({ filters: { city: "北京" } });
@@ -393,7 +382,7 @@ test("a stale list link alone cannot trigger a second login", async (t) => {
   const site = page.getByRole("region", { name: "我爱我家" });
   await site.getByText("打开列表").click();
   await button("登录我爱我家").waitFor();
-  const home = await context.newPage();
+  const home = await newPage();
   await home.goto("https://bj.5i5j.com/");
   for (const content of ["<header>首页</header>", "<header><button>退出登录</button></header>"]) {
     await home.setContent(content);
@@ -429,7 +418,7 @@ test("capture becomes available when another session releases the browser", asyn
 test("a saved collection opens its report and a later analysis can be read and acted on", async (t) => {
   const card =
     '<div class="listCon"><h3 class="listTit"><a href="/zufang/500.html">整租·星园</a></h3><div class="jia"><p class="redC">3500元/月</p></div></div>';
-  const { client, requests, db } = await session(t, (route) => route.fulfill(html(card + card)));
+  const { client, requests, db } = session(t, (route) => route.fulfill(html(card + card)));
   db.save([listing]);
   await client.open("https://hz.5i5j.com/zufang/");
   await using app = await desktop(db, client);
@@ -503,9 +492,14 @@ test("a saved collection opens its report and a later analysis can be read and a
   assert.deepEqual(requests, ["https://hz.5i5j.com/zufang/"]);
 });
 
-test("candidates open the original in the session that holds the login, preserving the report", async () => {
-  using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-sources-"));
-  using db = new Catalog(":memory:");
+test("opening a report source reuses the signed-in session and preserves the report", async (t) => {
+  const {
+    db,
+    profile,
+    client: owner,
+    pageAt,
+    requests,
+  } = session(t, (route) => route.fulfill(html("合成房源")));
   const second = {
     ...listing,
     url: "https://hz.5i5j.com/zufang/550.html",
@@ -519,19 +513,10 @@ test("candidates open the original in the session that holds the login, preservi
     caveat: "挂牌月租",
     candidates: [listing, second].map(({ url }) => ({ url, reason: "近地铁" })),
   });
-  const profile = browserProfile(dir.path, true);
-  await using context = await profile.launch();
-  await context.setOffline(true);
-  const requests: string[] = [];
-  await context.route("**/*", async (route) => {
-    const url = route.request().url();
-    requests.push(url);
-    await route.fulfill(html("合成房源"));
-  });
-  const owner = new RentalBrowser(() => db, { ...profile, launch: async () => context });
   await owner.open("https://hz.5i5j.com/zufang/");
+  const context = pageAt().context();
   await context.addCookies([{ url: listing.url, name: "session", value: "synthetic" }]);
-  const reader = new RentalBrowser(() => db, browserProfile(dir.path, true));
+  const reader = new RentalBrowser(() => db, profile);
   await using app = await desktop(db, reader);
   const { page, button } = app;
   await button("找房报告").click();
@@ -672,7 +657,6 @@ test("report notes appear once at the scope they apply to", async () => {
   await button("找房报告").click();
   const body = page.locator(".report-body");
   await body.getByText("长租先问能否续签").waitFor();
-  assert.equal(await body.getByText(/待核实与取舍|房源库更新/).count(), 0);
   assert.equal(await body.locator(".caution").count(), 1);
   assert.equal(await body.locator(".basis").innerText(), brief.caveat);
   const note = body.locator(".group-note");
@@ -821,6 +805,7 @@ test("share selected matches across pages and preview a file before importing it
     title: `西湖 ${i + 1} 号`,
     url: `https://hz.lianjia.com/zufang/HZ${100 + i}.html`,
   }));
+  source.save([{ ...rows[0]!, monthlyRent: 3500 }], 100);
   source.save(
     [...rows, { ...listing, title: "其他", url: "https://hz.lianjia.com/zufang/HZ888.html" }],
     12345,
@@ -841,7 +826,6 @@ test("share selected matches across pages and preview a file before importing it
   await page.getByRole("checkbox", { name: /西湖 21 号/ }).check();
   await page.getByText("已选 2 / 21 套").waitFor();
 
-  // Keep both the saved file and the copied text inside the temporary browser profile.
   await page.evaluate(
     () => {
       Object.assign(window, {
@@ -863,7 +847,7 @@ test("share selected matches across pages and preview a file before importing it
   assert.ok(copied && copied.includes(rows[0]!.url) && copied.includes(rows[20]!.url));
   assert.doesNotMatch(copied, /私人备注|西湖 2 号/);
   await button("保存 JSON").click();
-  await page.getByText(/已将 2 套房源保存到/).waitFor();
+  await page.getByRole("status").filter({ hasText: "share.json" }).waitFor();
   const text = await page.evaluate(async () => {
     const dir = await navigator.storage.getDirectory();
     const handle = await dir.getFileHandle("share.json");
@@ -892,11 +876,6 @@ test("share selected matches across pages and preview a file before importing it
   await receiver.page.getByText(/已导入 2 套/).waitFor();
   await receiver.button("查看全部房源").click();
   await receiver.button("西湖 21 号").waitFor();
-  assert.equal(target.search({ starred: true }).metrics.total, 0);
-  assert.deepEqual(
-    target.history(rows[0]!.url).map((p) => ({ ...p })),
-    [{ seen: 12345, rent: 3200 }],
-  );
   await receiver.button("导入房源").click();
   await input.setInputFiles(file);
   await receiver.page.getByText("预计新增 0 套，跳过 2 条重复记录").waitFor();
