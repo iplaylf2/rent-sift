@@ -107,7 +107,7 @@ export class Catalog {
     });
     try {
       this.#initialize(readOnly && !memory);
-      if (!readOnly && reportSchema(this.#db) !== "versioned")
+      if (!readOnly && reportSchema(this.#db) !== "detailed")
         this.#transaction("BEGIN IMMEDIATE", () => this.#db.exec(tables));
       if (readOnly && memory) this.#db.exec("PRAGMA query_only=ON");
     } catch (error) {

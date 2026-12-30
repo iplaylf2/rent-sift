@@ -1,6 +1,14 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { annotation, type Archive, content, type draft, heading, receipt } from "./briefs.ts";
+import {
+  annotation,
+  type Archive,
+  content,
+  type draft,
+  heading,
+  receipt,
+  terms,
+} from "./briefs.ts";
 import { savedListing } from "./report.ts";
 
 export const tables = `
@@ -16,6 +24,11 @@ export const tables = `
     PRIMARY KEY(briefId, url)
   ) STRICT;
   CREATE INDEX IF NOT EXISTS by_url ON brief_item(url);
+  CREATE TABLE IF NOT EXISTS brief_terms (
+    briefId INTEGER NOT NULL, url TEXT NOT NULL, data TEXT NOT NULL CHECK (json_valid(data)),
+    PRIMARY KEY(briefId, url),
+    FOREIGN KEY(briefId, url) REFERENCES brief_item(briefId, url) ON DELETE CASCADE
+  ) STRICT;
   CREATE TABLE IF NOT EXISTS brief_revision (
     briefId INTEGER PRIMARY KEY REFERENCES brief(id) ON DELETE CASCADE,
     series INTEGER NOT NULL
@@ -25,12 +38,13 @@ export const tables = `
 export function reportSchema(db: DatabaseSync) {
   const names = db
     .prepare(
-      "SELECT name FROM sqlite_schema WHERE type='table' AND name IN ('brief_item','brief_revision')",
+      "SELECT name FROM sqlite_schema WHERE type='table' AND name IN ('brief_item','brief_revision','brief_terms')",
     )
     .all()
     .map((row) => row.name);
   if (!names.includes("brief_item")) return "none";
-  return names.includes("brief_revision") ? "versioned" : "unversioned";
+  if (!names.includes("brief_revision")) return "unversioned";
+  return names.includes("brief_terms") ? "detailed" : "versioned";
 }
 
 type Analysis = typeof draft.infer;
@@ -54,14 +68,19 @@ export function writeBrief(db: DatabaseSync, input: Analysis | Capture) {
       candidates.length,
       isCapture ? JSON.stringify(input.capture) : null,
     );
+  const rows = JSON.stringify(candidates);
   const { changes } = db
     .prepare(`INSERT OR IGNORE INTO brief_item(briefId,url,position,rent,reason,caution)
     SELECT ?, l.url, e.key, l.monthlyRent, e.value ->> 'reason', e.value ->> 'caution'
     FROM json_each(?) e JOIN listing l ON l.url = e.value ->> 'url'`)
-    .run(lastInsertRowid, JSON.stringify(candidates));
+    .run(lastInsertRowid, rows);
   if (changes !== candidates.length) throw new Error("报告中有重复链接或房源不在房源库中。");
   const id = Number(lastInsertRowid);
-  if (isCapture || input.target === "new") return id;
+  if (isCapture) return id;
+  db.prepare(`INSERT INTO brief_terms(briefId,url,data)
+    SELECT ?,value ->> 'url',value -> 'terms' FROM json_each(?)
+    WHERE json_type(value,'$.terms')='object'`).run(id, rows);
+  if (input.target === "new") return id;
 
   // AUTOINCREMENT keeps the series key unique if the first snapshot is deleted.
   const { target } = input;
@@ -82,7 +101,7 @@ export function writeBrief(db: DatabaseSync, input: Analysis | Capture) {
 export function readBrief(db: DatabaseSync, id: number | undefined, follow: boolean): Archive {
   const schema = reportSchema(db);
   if (schema === "none") return { history: [], report: null };
-  const linked = schema === "versioned";
+  const linked = schema !== "unversioned";
   const snapshots = heading.array().assert(
     db
       .prepare(`SELECT id,title,created,size,${linked ? "COALESCE(r.series,b.id)" : "b.id"} AS series,
@@ -109,11 +128,13 @@ export function readBrief(db: DatabaseSync, id: number | undefined, follow: bool
     db.prepare("SELECT summary,caveat,capture FROM brief WHERE id=?").get(current.id),
   );
   const items = db
-    .prepare(`SELECT l.*,i.rent,i.reason,i.caution FROM brief_item i
+    .prepare(`SELECT l.*,i.rent,i.reason,i.caution,${schema === "detailed" ? "t.data" : "NULL"} AS terms FROM brief_item i
+      ${schema === "detailed" ? "LEFT JOIN brief_terms t USING (briefId,url)" : ""}
       JOIN current_listing l ON l.url=i.url WHERE i.briefId=? ORDER BY i.position`)
     .all(current.id)
-    .map(({ rent, reason, caution, ...row }) => ({
+    .map(({ rent, reason, caution, terms: rawTerms, ...row }) => ({
       ...annotation.assert({ rent, reason, caution }),
+      ...(typeof rawTerms === "string" ? { terms: terms.assert(JSON.parse(rawTerms)) } : {}),
       listing: savedListing.assert(row),
     }));
   return {

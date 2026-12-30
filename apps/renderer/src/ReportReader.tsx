@@ -11,6 +11,8 @@ import type { Desktop } from "@rent-sift/client";
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 
 import { buttonLabel, criteria, date, money, platformName, type SavedListing } from "./client.ts";
+import { costs } from "./costs.ts";
+import { DecisionRow } from "./DecisionRow.tsx";
 import { Details, ListingSource } from "./Dialogs.tsx";
 
 type Report = NonNullable<Desktop["reports"]["result"]["report"]>;
@@ -20,6 +22,8 @@ export type Reading = {
   top?: number;
   query?: string;
   low?: boolean;
+  order?: string;
+  filter?: string;
   limit?: number;
 };
 
@@ -79,16 +83,30 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
   const [query, setQuery] = createSignal(position.query ?? "");
   const [low, setLow] = createSignal(position.low ?? false);
   const [limit, setLimit] = createSignal(position.limit ?? 20);
+  const [order, setOrder] = createSignal(position.order ?? "rank");
+  const [filter, setFilter] = createSignal(position.filter ?? "all");
   const [selected, setSelected] = createSignal<string>();
   const items = () => props.report.items;
   const collected = () => !!props.report.capture;
+  const detailed = () => items().some((item) => item.terms);
   const removed = () => props.report.size - items().length;
   const matches = createMemo(() => {
     const needle = query().trim().toLowerCase();
     const rows = items()
-      .map((item, index) => ({ ...item, rank: index + 1, caution: item.caution?.trim() }))
+      .map((item, index) => ({
+        ...item,
+        cost: costs(item.rent, item.terms),
+        rank: index + 1,
+        caution: item.caution?.trim(),
+      }))
+      .filter(({ terms, listing }) => {
+        if (filter() === "short") return terms?.shortlist;
+        if (filter() === "direct") return terms?.transfers === 0;
+        if (filter() === "starred") return listing.starred;
+        return true;
+      })
       .filter(
-        ({ listing, rent, reason, caution }) =>
+        ({ listing, rent, reason, caution, terms, cost }) =>
           !needle ||
           [
             listing.title,
@@ -96,12 +114,36 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
             platformName(listing.platform),
             rent,
             reason ?? listing.details,
+            terms?.station,
+            terms?.route,
+            terms?.available,
+            terms?.floor,
+            terms?.area,
+            cost.monthly,
+            cost.annual,
+            cost.upfront,
             caution,
           ]
             .join(" ")
             .toLowerCase()
             .includes(needle),
       );
+    function sortValue(row: (typeof rows)[number]) {
+      switch (order()) {
+        case "monthly":
+          return row.cost.monthly;
+        case "annual":
+          return row.cost.annual;
+        case "upfront":
+          return row.cost.upfront;
+        case "station":
+          return row.terms?.meters;
+        default:
+          return row.rank;
+      }
+    }
+    if (detailed() && order() !== "rank")
+      rows.sort((a, b) => (sortValue(a) ?? Infinity) - (sortValue(b) ?? Infinity));
     if (low()) rows.sort((a, b) => (a.rent ?? Infinity) - (b.rent ?? Infinity));
     let group: { id: string; count: number; text: string } | undefined;
     return rows.map((row) => {
@@ -135,16 +177,19 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
     setSelected(matches()[next]?.listing.url);
   }
   function close() {
-    const button = section?.querySelectorAll<HTMLButtonElement>(".listing")[index()];
+    const button = section?.querySelectorAll<HTMLButtonElement>(
+      detailed() ? ".expand-choice" : ".listing",
+    )[index()];
     setSelected(undefined);
     requestAnimationFrame(() => {
       button?.focus({ preventScroll: true });
-      button?.closest(".compare-row")?.scrollIntoView({ block: "nearest" });
+      button?.closest("li")?.scrollIntoView({ block: "nearest" });
     });
   }
 
   return (
     <section
+      data-detailed={detailed() || undefined}
       class="comparison"
       aria-label="房源对比"
       ref={(el) => {
@@ -156,7 +201,7 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
           {collected() ? "本次保存" : "候选对比"}{" "}
           <span aria-live="polite">
             {matches().length}
-            {query().trim() && " / " + items().length}
+            {(query().trim() || filter() !== "all") && " / " + items().length}
           </span>
         </h3>
         <Show when={items().length > 1}>
@@ -174,23 +219,65 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
               }}
             />
           </label>
-          <button
-            type="button"
-            class="order"
-            aria-pressed={low() ? "true" : "false"}
-            onClick={() => {
-              position.low = !low();
-              setLow(position.low);
-              startResults();
-            }}
-          >
-            <ArrowUpDown />
-            {low() ? (collected() ? "恢复采集顺序" : "恢复推荐顺序") : "按月租从低到高"}
-          </button>
+          <Show when={detailed()}>
+            <select
+              aria-label="筛选候选"
+              value={filter()}
+              onChange={(e) => {
+                position.filter = e.currentTarget.value;
+                setFilter(position.filter);
+                startResults();
+              }}
+            >
+              <option value="all">全部候选</option>
+              <option value="short">优先约看</option>
+              <option value="direct">只看直达</option>
+              <option value="starred">只看收藏</option>
+            </select>
+            <select
+              aria-label="对比排序"
+              value={order()}
+              onChange={(e) => {
+                position.order = e.currentTarget.value;
+                setOrder(position.order);
+                startResults();
+              }}
+            >
+              <option value="rank">推荐顺序</option>
+              <option value="monthly">月支出最低</option>
+              <option value="annual">首年最省</option>
+              <option value="upfront">签约准备最少</option>
+              <option value="station">离车站最近</option>
+            </select>
+          </Show>
+          <Show when={!detailed()}>
+            <button
+              type="button"
+              class="order"
+              aria-pressed={low() ? "true" : "false"}
+              onClick={() => {
+                position.low = !low();
+                setLow(position.low);
+                startResults();
+              }}
+            >
+              <ArrowUpDown />
+              {low() ? (collected() ? "恢复采集顺序" : "恢复推荐顺序") : "按月租从低到高"}
+            </button>
+          </Show>
         </Show>
         <button type="button" class="icon" {...buttonLabel("回到报告开头")} onClick={props.toTop}>
           <ArrowUpToLine />
         </button>
+        <Show when={detailed()}>
+          <div class="decision-head">
+            <span>房源 · 展开看取舍</span>
+            <span>月支出 / 入住</span>
+            <span>首年总额</span>
+            <span>签约准备</span>
+            <span>地铁通勤</span>
+          </div>
+        </Show>
       </div>
       <Show when={removed() > 0}>
         <p class="notice">有 {removed()} 套已移出房源库。报告结论保留生成时的内容。</p>
@@ -202,58 +289,72 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
           fallback={<li class="blank">{items().length ? "没有匹配的房源" : "暂无房源"}</li>}
         >
           {(row) => (
-            <li class="compare-row" aria-describedby={row().describedBy}>
-              {(row().note?.count ?? 0) > 1 && (
-                <p class="group-note" id={row().note?.id}>
-                  <strong>以下 {row().note?.count} 套</strong>
-                  {row().caution}
-                </p>
-              )}
-              <div class="property">
-                <span
-                  class="rank"
-                  title={row().describedBy ? row().caution : collected() ? "采集顺序" : "推荐顺序"}
-                >
-                  {String(row().rank).padStart(2, "0")}
-                </span>
-                <button
-                  type="button"
-                  class="listing"
-                  title="查看房源详情和租金记录"
-                  onClick={() => setSelected(row().listing.url)}
-                >
-                  {row().listing.title} <ChevronRight />
-                </button>
-                <div class="source-name">
-                  <ListingSource item={row().listing} demo={props.demo} />
-                  <span>{row().listing.city}</span>
+            <Show
+              when={!detailed()}
+              fallback={
+                <DecisionRow
+                  item={row()}
+                  demo={props.demo}
+                  star={props.star}
+                  details={() => setSelected(row().listing.url)}
+                />
+              }
+            >
+              <li class="compare-row" aria-describedby={row().describedBy}>
+                {(row().note?.count ?? 0) > 1 && (
+                  <p class="group-note" id={row().note?.id}>
+                    <strong>以下 {row().note?.count} 套</strong>
+                    {row().caution}
+                  </p>
+                )}
+                <div class="property">
+                  <span
+                    class="rank"
+                    title={
+                      row().describedBy ? row().caution : collected() ? "采集顺序" : "推荐顺序"
+                    }
+                  >
+                    {String(row().rank).padStart(2, "0")}
+                  </span>
+                  <button
+                    type="button"
+                    class="listing"
+                    title="查看房源详情和租金记录"
+                    onClick={() => setSelected(row().listing.url)}
+                  >
+                    {row().listing.title} <ChevronRight />
+                  </button>
+                  <div class="source-name">
+                    <ListingSource item={row().listing} demo={props.demo} />
+                    <span>{row().listing.city}</span>
+                  </div>
+                  <div class="quote" title="报告生成时的挂牌月租">
+                    <span>挂牌 </span>
+                    <b class="price">{money(row().rent)}</b>
+                    {row().rent !== null && <span> / 月</span>}
+                    <Show when={row().rent !== row().listing.monthlyRent}>
+                      <small>现为 {money(row().listing.monthlyRent)}</small>
+                    </Show>
+                  </div>
+                  <button
+                    type="button"
+                    class={`icon heart ${row().listing.starred ? "liked" : ""}`}
+                    aria-label={row().listing.starred ? "取消收藏" : "收藏"}
+                    aria-pressed={row().listing.starred ? "true" : "false"}
+                    onClick={() => props.star(row().listing)}
+                  >
+                    <Heart fill={row().listing.starred ? "currentColor" : "none"} />
+                  </button>
                 </div>
-                <div class="quote" title="报告生成时的挂牌月租">
-                  <span>挂牌 </span>
-                  <b class="price">{money(row().rent)}</b>
-                  {row().rent !== null && <span> / 月</span>}
-                  <Show when={row().rent !== row().listing.monthlyRent}>
-                    <small>现为 {money(row().listing.monthlyRent)}</small>
-                  </Show>
-                </div>
-                <button
-                  type="button"
-                  class={`icon heart ${row().listing.starred ? "liked" : ""}`}
-                  aria-label={row().listing.starred ? "取消收藏" : "收藏"}
-                  aria-pressed={row().listing.starred ? "true" : "false"}
-                  onClick={() => props.star(row().listing)}
-                >
-                  <Heart fill={row().listing.starred ? "currentColor" : "none"} />
-                </button>
-              </div>
-              <Show when={row().reason ?? row().listing.details}>
-                {(text) => <p class="reason">{text()}</p>}
-              </Show>
-              {row().note?.count === 1 && <p class="caution">{row().caution}</p>}
-              {collected() && row().listing.lastSeen > props.report.created && (
-                <p class="updated">房源库更新于 {date(row().listing.lastSeen)}</p>
-              )}
-            </li>
+                <Show when={row().reason ?? row().listing.details}>
+                  {(text) => <p class="reason">{text()}</p>}
+                </Show>
+                {row().note?.count === 1 && <p class="caution">{row().caution}</p>}
+                {collected() && row().listing.lastSeen > props.report.created && (
+                  <p class="updated">房源库更新于 {date(row().listing.lastSeen)}</p>
+                )}
+              </li>
+            </Show>
           )}
         </For>
       </ol>
@@ -351,10 +452,24 @@ export function ReportReader(
           </For>
         </p>
         <Show when={props.report.capture}>{(stats) => <Receipt data={stats()} />}</Show>
-        <p class="basis">
-          <Info />
-          {basis()}
-        </p>
+        <Show
+          when={props.report.items.some((item) => item.terms)}
+          fallback={
+            <p class="basis">
+              <Info />
+              {basis()}
+            </p>
+          }
+        >
+          <details class="method">
+            <summary>费用算法、通勤依据与筛选范围</summary>
+            <p>
+              月支出按挂牌租金加每月固定附加费计算。首年按 12
+              个月加一次中介费估算，不计可退押金。签约准备按首期月数预付租金和月费，另加押金、中介费。缺少费用时标为未知。实际账单以合同为准。
+            </p>
+            <p>{basis()}</p>
+          </details>
+        </Show>
       </section>
       <Comparison
         report={props.report}

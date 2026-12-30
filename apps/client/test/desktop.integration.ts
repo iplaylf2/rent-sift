@@ -887,3 +887,60 @@ test("share selected matches across pages and preview a file before importing it
   await receiver.page.getByText("预计新增 0 套，跳过 2 条重复记录").waitFor();
   assert.ok(await receiver.button("确认导入").isDisabled());
 });
+
+test("decision rows compare full costs, filter direct routes and preserve the source", async () => {
+  using db = new Catalog(":memory:");
+  const second = {
+    ...listing,
+    title: "整租·湖边 2室",
+    url: "https://hz.lianjia.com/zufang/HZ555.html",
+    monthlyRent: 2800,
+  };
+  db.save([{ ...listing, monthlyRent: 3000 }, second]);
+  db.publish({
+    title: "通勤备选",
+    summary: "先约西湖",
+    caveat: "按季付",
+    candidates: [
+      {
+        url: listing.url,
+        reason: "少走路",
+        caution: "电梯待核",
+        terms: {
+          monthlyFee: 0,
+          brokerFee: 3000,
+          deposit: 3000,
+          paymentMonths: 3,
+          station: "测试站",
+          transfers: 0,
+          shortlist: true,
+          question: "方便确认楼层吗？",
+        },
+      },
+      { url: second.url, reason: "采光好", terms: { monthlyFee: 300, brokerFee: 0, transfers: 1 } },
+    ],
+  });
+  await using app = await desktop(db);
+  const { page, button } = app;
+  await button("找房报告").click();
+  const rows = page.locator(".decision");
+  await rows.first().waitFor();
+  assert.match(await rows.first().innerText(), /15,000/);
+  await page.getByLabel("对比排序").selectOption("annual");
+  await rows.first().getByText("湖边", { exact: true }).waitFor();
+  assert.match(await rows.first().innerText(), /37,200/);
+  assert.match(await rows.first().innerText(), /未知/);
+  await page.getByLabel("筛选候选").selectOption("direct");
+  await rows.first().getByText("测试站", { exact: true }).waitFor();
+  assert.equal(await rows.count(), 1);
+  await rows.first().locator(".expand-choice").click();
+  await button("复制问询").waitFor();
+  assert.equal(await rows.first().locator("a.source-link").getAttribute("href"), listing.url);
+  await button("查看详情与租金记录").click();
+  await button("关闭").click();
+  await page.setViewportSize({ width: 375, height: 760 });
+  assert.equal(
+    await page.locator(".report-body").evaluate((el) => el.scrollWidth <= el.clientWidth),
+    true,
+  );
+});

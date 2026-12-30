@@ -283,3 +283,35 @@ test("daily analyses keep immutable versions, independent reports and capture re
   assert.ok(db.reports().history.some((row) => row.id === second));
   assert.equal(db.search({ reportId: second }).metrics.total, 1);
 });
+
+test("a comparison preserves original charges and cleans up with the candidate", () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-terms-"));
+  const path = join(dir.path, "catalog.sqlite3");
+  const home = listing(1, 3200);
+  const analysis = {
+    title: "通勤备选",
+    summary: "先看一套",
+    caveat: "待核",
+    candidates: [{ url: home.url, reason: "近地铁" }],
+  };
+  {
+    using db = new Catalog(path);
+    db.save([home]);
+    db.publish(analysis);
+    using raw = new DatabaseSync(path);
+    raw.exec("DROP TABLE brief_terms");
+    using reader = new Catalog(path, { readOnly: true });
+    assert.equal(reader.reports().report?.items[0]?.terms, undefined);
+  }
+  using db = new Catalog(path);
+  const terms = { monthlyFee: 100, brokerFee: 0, shortlist: true };
+  const id = db.publish({ ...analysis, candidates: [{ ...analysis.candidates[0]!, terms }] });
+  db.save([{ ...home, monthlyRent: 4000 }]);
+  const item = db.reports(id).report?.items[0];
+  assert.deepEqual(item?.terms, terms);
+  assert.equal(item?.rent, 3200);
+  assert.equal(item?.listing.monthlyRent, 4000);
+  db.remove(home.url);
+  using raw = new DatabaseSync(path);
+  assert.equal(raw.prepare("SELECT 1 FROM brief_terms").get(), undefined);
+});

@@ -236,7 +236,7 @@ footer,
   pointer-events: none;
   width: 14px;
 }
-select {
+.select select {
   appearance: none;
   padding: 0 30px 0 34px;
   margin: 0 -12px 0 -36px;
