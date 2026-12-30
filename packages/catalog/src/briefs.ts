@@ -15,17 +15,22 @@ export const terms = type({
   "area?": "number > 0",
   "floor?": text.describe("楼层与电梯"),
   "available?": text.describe("挂牌入住日或随时入住，不用看房日期代替"),
-  "station?": text.describe("前往主要目的地的上车站"),
+  "station?": text.describe("本段通勤的上车站，填写完整站名"),
+  "destination?": text.describe(
+    "本段通勤的到达站或目的地，与上车站一起填写。线路、换乘和乘车时间均对应这两个端点",
+  ),
   "meters?": count.describe("挂牌站距，米"),
-  "route?": text.describe("前往主要目的地的线路或换乘方案"),
+  "route?": text.describe("从 station 到 destination 的线路或换乘方案"),
   "transfers?": count,
-  "rideMinutes?": count.describe("车上分钟数，注明依据，不含步行和候车"),
+  "rideMinutes?": count.describe(
+    "从 station 到 destination 的车上分钟数，不含步行和等车。在报告中注明依据",
+  ),
   "shortlist?": "boolean",
 });
 const candidate = type({
   "+": "reject",
   url: listing.get("url").describe("房源库中已有的详情链接"),
-  reason: text.describe("与具体备选比较，说明为了什么值得多付或放弃，避免复述表内字段"),
+  reason: text.describe("与具体备选比较，说明取舍。写明比较对象和差值方向，比较通勤时写明目的地"),
   "terms?": terms.describe(
     "本次费用、入住和通勤快照。优先约看的少数房源标记 shortlist。只填有依据的字段",
   ),

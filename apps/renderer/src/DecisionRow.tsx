@@ -19,17 +19,29 @@ function estimate(cost: Decision["cost"], key: "annual" | "upfront") {
 
 function Commute(props: { item: Decision }) {
   const facts = () => props.item.terms;
-  const ride = () => facts()?.rideMinutes;
+  const itinerary = () => {
+    const { station, destination, route, transfers, rideMinutes } = facts() ?? {};
+    if (!station || !destination) return undefined;
+    const line =
+      route ??
+      (transfers === undefined ? undefined : transfers === 0 ? "直达" : `换乘 ${transfers} 次`);
+    return [line, rideMinutes !== undefined && `乘车约 ${rideMinutes} 分钟`]
+      .filter(Boolean)
+      .join(" · ");
+  };
   return (
     <span class="transit-plan">
       <strong>
-        {facts()?.station ?? "站点待核"} {facts()?.meters !== undefined && facts()?.meters + " 米"}
+        <span>{facts()?.station ?? "上车站未记录"}</span> →{" "}
+        <span>{facts()?.destination ?? "目的地未记录"}</span>
       </strong>
+      <Show when={itinerary()}>{(text) => <small>{text()}</small>}</Show>
       <small>
-        {facts()?.route ?? "路线待核"}
-        {ride() !== undefined && " · 车上约 " + ride() + " 分"}
+        {facts()?.station &&
+          facts()?.meters !== undefined &&
+          "挂牌站距 " + facts()?.meters + " 米 · "}
+        {facts()?.available ?? "入住待核"}
       </small>
-      <small>{facts()?.available ?? "入住待核"}</small>
     </span>
   );
 }
@@ -98,6 +110,9 @@ export function DecisionDetails(props: { item: Decision }) {
   return (
     <section class="assessment" aria-label="报告分析">
       <Commute item={props.item} />
+      {facts()?.station && facts()?.destination && facts()?.rideMinutes !== undefined && (
+        <small>乘车时间仅计车内时长，不含步行和等车。</small>
+      )}
       <Show when={props.item.reason}>{(text) => <p>{text()}</p>}</Show>
       <Show when={props.item.caution}>
         {(text) => (

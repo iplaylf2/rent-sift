@@ -913,11 +913,24 @@ test("decision rows compare full costs, filter direct routes and preserve the so
           deposit: 3000,
           paymentMonths: 3,
           station: "测试站",
+          destination: "中心站",
+          rideMinutes: 18,
+          meters: 320,
           transfers: 0,
           shortlist: true,
         },
       },
-      { url: second.url, reason: "采光好", terms: { monthlyFee: 300, brokerFee: 0, transfers: 1 } },
+      {
+        url: second.url,
+        reason: "采光好",
+        terms: {
+          monthlyFee: 300,
+          brokerFee: 0,
+          station: "东站",
+          destination: "广场站",
+          transfers: 1,
+        },
+      },
     ],
   });
   await using app = await desktop(db);
@@ -926,6 +939,16 @@ test("decision rows compare full costs, filter direct routes and preserve the so
   const rows = page.locator(".decision");
   await rows.first().waitFor();
   assert.match(await rows.first().innerText(), /15,000/);
+  assert.match(await rows.first().innerText(), /测试站 → 中心站/);
+  assert.match(await rows.first().innerText(), /直达 · 乘车约 18 分钟/);
+  assert.match(await rows.first().innerText(), /挂牌站距 320 米/);
+  const query = page.getByLabel("搜索报告内房源");
+  await query.fill("广场站");
+  await rows.first().getByText("广场站", { exact: true }).waitFor();
+  assert.equal(await rows.count(), 1);
+  assert.match(await rows.first().innerText(), /换乘 1 次/);
+  assert.doesNotMatch(await rows.first().innerText(), /乘车约/);
+  await query.clear();
   const sort = page.getByLabel("对比排序");
   await sort.selectOption("rent");
   await rows.first().locator(".due b").getByText("¥2,800").waitFor();
@@ -951,6 +974,8 @@ test("decision rows compare full costs, filter direct routes and preserve the so
   await open.click();
   await dialog.getByText("报告费用明细").waitFor();
   assert.match(await dialog.innerText(), /少走路/);
+  assert.match(await dialog.innerText(), /测试站 → 中心站/);
+  assert.match(await dialog.innerText(), /不含步行和等车/);
   assert.match(await dialog.innerText(), /电梯待核/);
   assert.equal(await dialog.getByText("租金记录", { exact: true }).count(), 1);
   assert.equal(await dialog.getByRole("link").getAttribute("href"), listing.url);

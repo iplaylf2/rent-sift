@@ -312,9 +312,16 @@ test("a comparison preserves original charges and cleans up with the candidate",
   assert.equal(item?.rent, 3200);
   assert.equal(item?.listing.monthlyRent, 4000);
   using raw = new DatabaseSync(path);
-  raw.exec("UPDATE brief_terms SET data=json_set(data,'$.question','旧版文案')");
+  raw.exec(
+    "UPDATE brief_terms SET data=json_set(data,'$.question','旧版文案','$.station','旧站','$.rideMinutes',15)",
+  );
+  db.setPreferences({ filters: {}, publicTransit: [{ destination: "新目的地" }] });
   using reader = new Catalog(path, { readOnly: true });
-  assert.deepEqual(reader.reports(id).report?.items[0]?.terms, terms);
+  assert.deepEqual(reader.reports(id).report?.items[0]?.terms, {
+    ...terms,
+    station: "旧站",
+    rideMinutes: 15,
+  });
   db.remove(home.url);
   assert.equal(raw.prepare("SELECT 1 FROM brief_terms").get(), undefined);
 });

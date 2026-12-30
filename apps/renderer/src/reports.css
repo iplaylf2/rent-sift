@@ -626,7 +626,7 @@ main.shell:has(.reports) {
   white-space: pre-line;
 }
 .comparison[data-detailed] {
-  --fields: minmax(0, 1.9fr) 1.1fr 1fr 1fr 1.5fr 32px;
+  --fields: minmax(0, 1.75fr) 1.1fr 1fr 1fr 1.8fr 32px;
   container-type: inline-size;
 }
 .comparison[data-detailed] .compare-tools {
@@ -741,6 +741,10 @@ main.shell:has(.reports) {
 }
 .transit-plan strong {
   font-weight: 500;
+}
+.transit-plan strong span {
+  display: inline-block;
+  max-width: 100%;
 }
 .decision .heart.liked {
   color: #dc3665;

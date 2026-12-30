@@ -160,7 +160,24 @@ test(
       0,
     );
     assert.equal((await call("search_rentals", { page: 0 })).isError, true);
-    const revision = await call("publish_report", { ...report, target: sent.reportId });
+    const segment = { station: "起点站", destination: "终点站", rideMinutes: 17 };
+    for (const terms of [
+      { station: "起点站", rideMinutes: 17 },
+      { destination: "终点站", transfers: 0 },
+      { station: "起点站", route: "直达" },
+      { meters: 250 },
+    ]) {
+      const result = await call("publish_report", { ...report, candidates: [{ ...entry, terms }] });
+      assert.equal(result.isError, true);
+      assert.match(result.content[0].text, /上车站/);
+    }
+    assert.equal(db.reports().report?.id, sent.reportId);
+    const revision = await call("publish_report", {
+      ...report,
+      target: sent.reportId,
+      candidates: [{ ...entry, terms: segment }],
+    });
+    assert.deepEqual(db.reports().report?.items[0]?.terms, segment);
     assert.equal(db.reports().report?.id, revision.structuredContent.reportId);
     assert.equal(db.reports().history[0]?.versions[0]?.id, sent.reportId);
     await call("publish_report", { ...report, target: "new" });

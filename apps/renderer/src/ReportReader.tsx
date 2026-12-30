@@ -110,7 +110,8 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
       .filter(({ terms, listing }) => {
         if (filter().startsWith("platform:")) return filter() === "platform:" + listing.platform;
         if (filter() === "short") return terms?.shortlist;
-        if (filter() === "direct") return terms?.transfers === 0;
+        if (filter() === "direct")
+          return terms?.transfers === 0 && terms.station && terms.destination;
         if (filter() === "starred") return listing.starred;
         return true;
       })
@@ -124,6 +125,7 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
             rent,
             reason ?? listing.details,
             terms?.station,
+            terms?.destination,
             terms?.route,
             terms?.available,
             terms?.floor,
@@ -280,7 +282,7 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
               <option value="monthly">月支出最低</option>
               <option value="annual">首年最省</option>
               <option value="upfront">签约准备最少</option>
-              <option value="station">离车站最近</option>
+              <option value="station">挂牌站距最短</option>
             </select>
           </Show>
           <Show when={!detailed()}>
@@ -308,7 +310,7 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
             <span>挂牌 / 月支出</span>
             <span>首年总额</span>
             <span>签约准备</span>
-            <span>地铁通勤 / 入住</span>
+            <span>上车站 → 目的地 / 入住</span>
           </div>
         </Show>
       </div>

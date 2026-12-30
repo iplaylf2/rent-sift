@@ -256,6 +256,19 @@ export class Catalog {
   }
 
   publish(input: typeof draft.infer) {
+    for (const [index, { terms }] of input.candidates.entries()) {
+      if (!terms) continue;
+      const { station, destination, route, transfers, rideMinutes, meters } = terms;
+      if (meters !== undefined && !station?.trim())
+        throw new Error(`第 ${index + 1} 套房源的挂牌站距缺少对应上车站。`);
+      if (
+        (route !== undefined || transfers !== undefined || rideMinutes !== undefined) &&
+        (!station?.trim() || !destination?.trim())
+      )
+        throw new Error(
+          `第 ${index + 1} 套房源的线路、换乘或乘车时间需注明上车站 station 和目的地 destination。`,
+        );
+    }
     return this.#transaction("BEGIN IMMEDIATE", () => writeBrief(this.#db, input));
   }
 
