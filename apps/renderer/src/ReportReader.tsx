@@ -12,7 +12,7 @@ import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 
 import { buttonLabel, criteria, date, money, platformName, type SavedListing } from "./client.ts";
 import { costs } from "./costs.ts";
-import { DecisionRow } from "./DecisionRow.tsx";
+import { DecisionDetails, DecisionRow } from "./DecisionRow.tsx";
 import { Details, ListingSource } from "./Dialogs.tsx";
 
 type Report = NonNullable<Desktop["reports"]["result"]["report"]>;
@@ -198,12 +198,17 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
   }
   function close() {
     const button = section?.querySelectorAll<HTMLButtonElement>(
-      detailed() ? ".expand-choice" : ".listing",
+      detailed() ? ".open-choice" : ".listing",
     )[index()];
     setSelected(undefined);
     requestAnimationFrame(() => {
       button?.focus({ preventScroll: true });
-      button?.closest("li")?.scrollIntoView({ block: "nearest" });
+      const row = button?.closest("li");
+      const toolbar = section?.querySelector(".compare-tools");
+      if (!row || !toolbar) return;
+      const offset = row.getBoundingClientRect().top - toolbar.getBoundingClientRect().bottom;
+      if (offset < 0) section?.parentElement?.scrollBy(0, offset);
+      else row.scrollIntoView({ block: "nearest" });
     });
   }
 
@@ -299,7 +304,7 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
         </button>
         <Show when={detailed()}>
           <div class="decision-head">
-            <span>房源 · 展开看取舍</span>
+            <span>房源 · 点击看详情</span>
             <span>挂牌 / 月支出</span>
             <span>首年总额</span>
             <span>签约准备</span>
@@ -322,6 +327,7 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
               fallback={
                 <DecisionRow
                   item={row()}
+                  current={selected() === row().listing.url}
                   demo={props.demo}
                   star={props.star}
                   details={() => setSelected(row().listing.url)}
@@ -391,10 +397,11 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
           显示更多房源（剩余 {matches().length - limit()} 条）
         </button>
       </Show>
-      <Show when={matches()[index()]?.listing} keyed>
-        {(listing) => (
+      <Show when={matches()[index()]} keyed>
+        {(row) => (
           <Details
-            item={listing}
+            item={row.listing}
+            analysis={detailed() && <DecisionDetails item={row} />}
             demo={props.demo}
             onClose={close}
             refresh={props.refresh}

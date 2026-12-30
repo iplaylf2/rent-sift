@@ -145,7 +145,7 @@ serveStdio(() => {
     "publish_report",
     {
       description:
-        "同一找房需求更新当天报告，提交全文。默认按挂牌月租筛预算，附加费另列。先给约看顺序和改变选择的条件。用 terms 逐套记录费用、入住、通勤依据和问询，未知省略，不将站距当步行距离。勿包含凭据或联系方式。",
+        "同一找房需求更新当天报告，提交全文。默认按挂牌月租筛预算，附加费另列。先给约看顺序和改变选择的条件。用 terms 逐套记录费用、入住和通勤依据，未知省略，不将站距当步行距离。勿包含凭据或联系方式。",
       inputSchema: draft,
       annotations: { openWorldHint: false, destructiveHint: false },
     },

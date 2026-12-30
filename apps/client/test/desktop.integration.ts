@@ -915,7 +915,6 @@ test("decision rows compare full costs, filter direct routes and preserve the so
           station: "测试站",
           transfers: 0,
           shortlist: true,
-          question: "方便确认楼层吗？",
         },
       },
       { url: second.url, reason: "采光好", terms: { monthlyFee: 300, brokerFee: 0, transfers: 1 } },
@@ -945,14 +944,38 @@ test("decision rows compare full costs, filter direct routes and preserve the so
   await page.getByLabel("筛选候选").selectOption("direct");
   await rows.first().getByText("测试站", { exact: true }).waitFor();
   assert.equal(await rows.count(), 1);
-  await rows.first().locator(".expand-choice").click();
-  await button("复制问询").waitFor();
+  const open = rows.first().locator(".open-choice");
+  const dialog = page.getByRole("dialog", { name: "房源详情" });
   assert.equal(await rows.first().locator("a.source-link").getAttribute("href"), listing.url);
-  await button("查看详情与租金记录").click();
-  await button("关闭").click();
+  const before = await rows.first().boundingBox();
+  await open.click();
+  await dialog.getByText("报告费用明细").waitFor();
+  assert.match(await dialog.innerText(), /少走路/);
+  assert.match(await dialog.innerText(), /电梯待核/);
+  assert.equal(await dialog.getByText("租金记录", { exact: true }).count(), 1);
+  assert.equal(await dialog.getByRole("link").getAttribute("href"), listing.url);
+  assert.equal(await button("复制问询").count(), 0);
+  assert.equal(await button("下一套").count(), 0);
+  assert.deepEqual(await rows.first().boundingBox(), before);
+  await page.keyboard.press("Escape");
+  await page.locator(".open-choice:focus").waitFor();
+  assert.deepEqual(await rows.first().boundingBox(), before);
+  await page.getByLabel("筛选候选").selectOption("all");
+  await rows.first().getByText("湖边", { exact: true }).waitFor();
+  await open.click();
+  await dialog.getByText("采光好").waitFor();
+  await button("下一套").click();
+  await dialog.getByText("少走路").waitFor();
+  assert.equal(await dialog.getByText("采光好").count(), 0);
+  assert.equal(await rows.nth(1).getAttribute("aria-current"), "true");
+  await page.mouse.click(10, 100);
+  await rows.nth(1).locator(".open-choice:focus").waitFor();
   await page.setViewportSize({ width: 375, height: 760 });
   assert.equal(
     await page.locator(".report-body").evaluate((el) => el.scrollWidth <= el.clientWidth),
     true,
   );
+  await open.click();
+  await dialog.getByText("采光好").waitFor();
+  assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth));
 });

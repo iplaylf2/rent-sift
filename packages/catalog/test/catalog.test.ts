@@ -311,7 +311,10 @@ test("a comparison preserves original charges and cleans up with the candidate",
   assert.deepEqual(item?.terms, terms);
   assert.equal(item?.rent, 3200);
   assert.equal(item?.listing.monthlyRent, 4000);
-  db.remove(home.url);
   using raw = new DatabaseSync(path);
+  raw.exec("UPDATE brief_terms SET data=json_set(data,'$.question','旧版文案')");
+  using reader = new Catalog(path, { readOnly: true });
+  assert.deepEqual(reader.reports(id).report?.items[0]?.terms, terms);
+  db.remove(home.url);
   assert.equal(raw.prepare("SELECT 1 FROM brief_terms").get(), undefined);
 });

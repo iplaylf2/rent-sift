@@ -5,7 +5,12 @@ import { createMemo, createSignal, For, Loading, onSettled, Show, type Element }
 import { call, date, errorText, money, platformName, type SavedListing } from "./client.ts";
 import { Change } from "./Overview.tsx";
 
-export function Dialog(props: { title: string; onClose: () => void; children: Element }) {
+export function Dialog(props: {
+  title: string;
+  onClose: () => void;
+  lightDismiss?: boolean;
+  children: Element;
+}) {
   let dialog: HTMLDialogElement | undefined;
   onSettled(() => dialog?.showModal());
   return (
@@ -14,6 +19,7 @@ export function Dialog(props: { title: string; onClose: () => void; children: El
         dialog = element;
       }}
       onCancel={() => props.onClose()}
+      closedby={props.lightDismiss ? "any" : undefined}
       aria-label={props.title}
     >
       <div class="spread">
@@ -111,6 +117,7 @@ export function Details(props: {
   item: SavedListing;
   demo: boolean;
   navigation?: Element;
+  analysis?: Element;
   onClose: () => void;
   refresh: () => void;
 }) {
@@ -133,13 +140,20 @@ export function Details(props: {
   }
 
   return (
-    <Dialog title="房源详情" onClose={props.onClose}>
+    <Dialog title="房源详情" onClose={props.onClose} lightDismiss={!!props.analysis}>
       {props.navigation}
       <h3>{props.item.title}</h3>
       <p>
-        <ListingSource item={props.item} demo={props.demo} onError={setError} /> · {props.item.city}{" "}
-        · {props.item.details}
+        <ListingSource item={props.item} demo={props.demo} onError={setError} /> · {props.item.city}
+        {!props.analysis && " · " + props.item.details}
       </p>
+      {props.analysis}
+      {props.analysis && (
+        <>
+          <h4>房源库记录</h4>
+          <p>{props.item.details}</p>
+        </>
+      )}
       <div class="big">
         {money(props.item.monthlyRent)}
         <small> / 月</small> <Change item={props.item} />

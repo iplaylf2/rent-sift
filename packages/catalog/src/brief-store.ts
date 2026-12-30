@@ -128,7 +128,7 @@ export function readBrief(db: DatabaseSync, id: number | undefined, follow: bool
     db.prepare("SELECT summary,caveat,capture FROM brief WHERE id=?").get(current.id),
   );
   const items = db
-    .prepare(`SELECT l.*,i.rent,i.reason,i.caution,${schema === "detailed" ? "t.data" : "NULL"} AS terms FROM brief_item i
+    .prepare(`SELECT l.*,i.rent,i.reason,i.caution,${schema === "detailed" ? "json_remove(t.data, '$.question')" : "NULL"} AS terms FROM brief_item i
       ${schema === "detailed" ? "LEFT JOIN brief_terms t USING (briefId,url)" : ""}
       JOIN current_listing l ON l.url=i.url WHERE i.briefId=? ORDER BY i.position`)
     .all(current.id)

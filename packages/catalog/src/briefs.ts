@@ -21,7 +21,6 @@ export const terms = type({
   "transfers?": count,
   "rideMinutes?": count.describe("车上分钟数，注明依据，不含步行和候车"),
   "shortlist?": "boolean",
-  "question?": text.describe("可直接发给出租方的询问，针对这套房最可能改变决定的未知项"),
 });
 const candidate = type({
   "+": "reject",
@@ -30,7 +29,7 @@ const candidate = type({
   "terms?": terms.describe(
     "本次费用、入住和通勤快照。优先约看的少数房源标记 shortlist。只填有依据的字段",
   ),
-  "caution?": text.describe("仅写该房源特有且影响选择的风险或疑问"),
+  "caution?": text.describe("简述这套房特有的风险和需核实的事实，省略联系话术"),
 });
 
 export const draft = type({
