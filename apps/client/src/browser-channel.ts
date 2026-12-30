@@ -5,21 +5,30 @@ import { join, win32 } from "node:path";
 
 const pipe = (id: string) => win32.join("\\\\.\\pipe", "rent-sift-" + id);
 
-export function detailChannel(root: string) {
+type Action = { listing: string } | { verification: string };
+
+export function browserChannel(root: string) {
   const windows = process.platform === "win32";
-  const socket = join(root, "detail.sock");
-  const marker = join(root, "detail.pipe");
-  const unavailable = "无法连接平台浏览器。请保留原窗口，可复制链接。";
+  const socket = join(root, "browser.sock");
+  const marker = join(root, "browser.pipe");
+  const unavailable = "无法连接平台浏览器，请检查原窗口。";
 
   return {
-    async listen(open: (url: string) => Promise<void>) {
+    async listen(handle: (action: Action) => Promise<void>) {
       const server = createServer({ maxHeaderSize: 4096 }, (req, res) => {
         const url = req.headers["x-rent-sift-listing"];
-        if (req.method !== "POST" || typeof url !== "string") {
+        const platform = req.headers["x-rent-sift-verification"];
+        const action =
+          typeof url === "string"
+            ? { listing: url }
+            : typeof platform === "string"
+              ? { verification: platform }
+              : undefined;
+        if (req.method !== "POST" || !action) {
           res.writeHead(400).end();
           return;
         }
-        void open(url).then(
+        void handle(action).then(
           () => res.writeHead(204).end(),
           (error: unknown) =>
             res.writeHead(409).end(error instanceof Error ? error.message : "请检查原窗口。"),
@@ -45,7 +54,7 @@ export function detailChannel(root: string) {
       };
     },
 
-    open(url: string) {
+    send(action: Action) {
       return new Promise<void>((resolve, reject) => {
         const fail = () => reject(new Error(unavailable));
         let path = socket;
@@ -64,7 +73,10 @@ export function detailChannel(root: string) {
             socketPath: path,
             method: "POST",
             agent: false,
-            headers: { "x-rent-sift-listing": url },
+            headers:
+              "listing" in action
+                ? { "x-rent-sift-listing": action.listing }
+                : { "x-rent-sift-verification": action.verification },
           },
           (res) => {
             let message = "";

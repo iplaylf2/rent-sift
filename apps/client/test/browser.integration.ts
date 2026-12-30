@@ -197,6 +197,53 @@ test("a manual listing jump only opens saved platform details and stops at verif
   await assert.rejects(client.collect({}), /请先打开租房列表/);
 });
 
+test("only the managed detail tab is reused and delayed challenges take focus once", async (t) => {
+  const { client, db, pageAt, newPage, requests, profile } = session(t, (route) =>
+    route.fulfill(html("房屋信息 4200元/月")),
+  );
+  const urls = [lianjia + "BJ101.html", lianjia + "BJ102.html", lianjia + "BJ103.html"] as const;
+  db.save(
+    urls.map((url) => ({
+      url,
+      title: "整租·花园",
+      platform: "lianjia",
+      city: "北京",
+      rentalType: "整租",
+      bedrooms: 2,
+      monthlyRent: 4200,
+      details: "两居",
+    })),
+  );
+  const [first, second, third] = urls;
+  await client.openListing(first);
+  const managed = pageAt();
+  const manual = await newPage();
+  await manual.goto(lianjia + "BJ999.html");
+  const focus = vi.spyOn(managed, "bringToFront");
+  await managed.setContent("<h1>请完成验证</h1>");
+  await vi.waitFor(() => assert.equal(focus.mock.calls.length, 1), { timeout: 5000 });
+  const reader = new RentalBrowser(() => db, profile);
+  await reader.focusVerification("lianjia");
+  assert.equal(focus.mock.calls.length, 2);
+  await assert.rejects(client.openListing(second), /验证/);
+  assert.equal(managed.url(), first);
+  await managed.setContent("房屋信息 4200元/月");
+  await vi.waitFor(() => assert.deepEqual(reader.verification().recovered, ["lianjia"]), {
+    timeout: 5000,
+  });
+  await assert.rejects(reader.focusVerification("lianjia"), /待验证/);
+  vi.spyOn(db, "reserveNavigation").mockReturnValue(0);
+  await client.openListing(second);
+  assert.equal(managed.url(), second);
+  assert.equal(managed.context().pages().length, 2);
+  await managed.goto(lianjia + "BJ888.html");
+  await client.openListing(third);
+  assert.equal(managed.url(), lianjia + "BJ888.html");
+  assert.equal(manual.url(), lianjia + "BJ999.html");
+  assert.equal(pageAt(2).url(), third);
+  assert.deepEqual(requests, [first, manual.url(), second, managed.url(), third]);
+});
+
 test("a detail challenge pauses just that platform and details never count as lists", async (t) => {
   const detail = `${lianjia}BJ100.html`;
   const { client, newPage, requests } = session(t, (route) => {

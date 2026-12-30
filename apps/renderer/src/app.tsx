@@ -203,7 +203,7 @@ function App() {
       </header>
       <main class="shell">
         <Show when={!report().demo && dialog() !== "capture"}>
-          <VerificationNotice check={add} />
+          <VerificationNotice />
         </Show>
         {error() && (
           <p role="alert">

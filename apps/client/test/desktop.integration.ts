@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { Catalog } from "@rent-sift/catalog";
 import type { Listing, Preferences } from "@rent-sift/rentals";
-import { afterAll, beforeAll, test } from "vitest";
+import { afterAll, beforeAll, test, vi } from "vitest";
 
 import { buildUI } from "../scripts/ui.ts";
 import { RentalBrowser } from "../src/browser.ts";
@@ -129,7 +129,9 @@ test("report readers see another session’s verification without opening the si
     external: true,
   });
   assert.match(await alert.innerText(), /自动检测/);
-  assert.equal(await button("检查窗口").count(), 0);
+  const focus = vi.spyOn(tab, "bringToFront");
+  await button("去验证（链家）").click();
+  await vi.waitFor(() => assert.equal(focus.mock.calls.length, 1));
   await tab.setContent("房屋信息 3500 元/月");
   await page.getByText(/链家 · 房源页面已恢复/).waitFor({ timeout: 7000 });
   assert.equal(await alert.count(), 0);

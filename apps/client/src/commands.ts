@@ -36,6 +36,7 @@ const params = {
   browserStatus: empty,
   verification: empty,
   focus: byId,
+  focusVerification: type({ "+": "reject", platform: type(/^[a-z0-9]+$/) }),
   clearLogin: empty,
   close: empty,
   open: byUrl.merge({ "+": "reject", "login?": "boolean" }),
@@ -57,6 +58,7 @@ type Results = {
   browserStatus: BrowserStatus;
   verification: { platforms: string[]; recovered: string[]; external: boolean };
   focus: null;
+  focusVerification: null;
   clearLogin: null;
   close: null;
   open: PageReport;

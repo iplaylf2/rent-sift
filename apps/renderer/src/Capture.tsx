@@ -18,10 +18,18 @@ import { Dialog } from "./Dialogs.tsx";
 type Status = Desktop["browserStatus"]["result"];
 type Tab = Status["tabs"][number];
 
-export function VerificationNotice(props: { check: () => void; tabs?: Tab[] | undefined }) {
+export function VerificationNotice(props: { check?: () => void; tabs?: Tab[] | undefined }) {
   const [notice, setNotice] = createSignal<Desktop["verification"]["result"]>();
-  const names = () => notice()?.platforms.map(platformName).join("、");
+  const [failure, setFailure] = createSignal("");
   const recovered = () => notice()?.recovered.map(platformName).join("、");
+  async function focus(platform: string) {
+    setFailure("");
+    try {
+      await call("focusVerification", { platform });
+    } catch (e) {
+      setFailure(errorText(e));
+    }
+  }
   onSettled(() => {
     const title = document.title;
     let active = true;
@@ -31,8 +39,15 @@ export function VerificationNotice(props: { check: () => void; tabs?: Tab[] | un
       if (!active) return;
       if (next) {
         setNotice(next);
-        if (props.tabs?.some((tab) => tab.verification && next.recovered.includes(tab.platform)))
-          props.check();
+        if (
+          props.tabs?.some((tab) => tab.verification && next.recovered.includes(tab.platform)) ||
+          (!next.external &&
+            next.platforms.some(
+              (id) => !props.tabs?.some((tab) => tab.platform === id && tab.verification),
+            ))
+        )
+          props.check?.();
+        if (!next.platforms.length) setFailure("");
         document.title = next.platforms.length
           ? `待检查 · ${next.platforms.map(platformName).join("、")} · Rent Sift`
           : title;
@@ -48,18 +63,25 @@ export function VerificationNotice(props: { check: () => void; tabs?: Tab[] | un
   });
   return (
     <>
-      <Show when={names() && !props.tabs?.some((tab) => tab.verification)}>
+      <Show when={notice()?.platforms.length}>
         <section class="verification" role="alert">
           <ShieldAlert />
           <div>
-            <strong>{names()} · 检测到验证提示</strong>
-            <div>请保留原窗口，按原站指引操作。正在自动检测页面恢复状态。</div>
+            <strong>{notice()?.platforms.map(platformName).join("、")} · 检测到验证提示</strong>
+            <div>{failure() || "请在原窗口完成验证，系统会自动检测页面恢复状态。"}</div>
           </div>
-          <Show when={!notice()?.external}>
-            <button type="button" onClick={props.check}>
-              检查窗口
-            </button>
-          </Show>
+          <For each={notice()?.platforms}>
+            {(platform) => (
+              <button
+                type="button"
+                aria-label={`去验证（${platformName(platform)}）`}
+                onClick={() => void focus(platform)}
+              >
+                去验证{(notice()?.platforms.length ?? 0) > 1 && `（${platformName(platform)}）`}{" "}
+                <ExternalLink />
+              </button>
+            )}
+          </For>
         </section>
       </Show>
       <Show when={recovered()}>

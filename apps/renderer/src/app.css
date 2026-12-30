@@ -726,8 +726,23 @@ output.verification {
 }
 .verification {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
+}
+.verification[role="alert"] {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  border: 1px solid #d97706;
+  box-shadow:
+    inset 5px 0 #d97706,
+    0 4px 18px #7e3f0926;
+}
+.verification[role="alert"] button {
+  background: #964207;
+  color: white;
+  border-color: #964207;
 }
 .shell > .verification {
   position: sticky;
@@ -735,7 +750,7 @@ output.verification {
   z-index: 2;
 }
 .verification > div {
-  flex: 1;
+  flex: 1 1 200px;
 }
 .verification svg,
 .source-option[data-check] svg {

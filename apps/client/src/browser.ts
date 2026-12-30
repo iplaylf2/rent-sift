@@ -34,7 +34,6 @@ export class RentalBrowser {
   #profile: BrowserProfile;
   #verification = new Map<Page, string>();
   #recovered = new Map<string, Page>();
-  #monitoring = false;
   #opening = false;
   #tabIds = new WeakMap<Page, number>();
   #lastId = 0;
@@ -84,34 +83,46 @@ export class RentalBrowser {
     if (platform) {
       this.#recovered.delete(platform);
       this.#profile.verification.set(platform, "pending");
+      void page.bringToFront().catch(() => undefined);
     }
-    void this.#monitor();
   }
 
-  // Observe only challenged documents. Never navigate or collect from the timer.
-  async #monitor() {
-    if (this.#monitoring || !this.#verification.size) return;
-    this.#monitoring = true;
-    try {
-      while (this.#verification.size) {
-        await delay(1500, undefined, { ref: false });
-        for (const [page, platform] of this.#verification) {
-          const site = platformForOrigin(new URL(page.url()));
-          if (site?.id !== platform || page.isClosed()) continue;
-          await this.#inspect(page, site, "status").catch(() => undefined);
-        }
+  async focusVerification(platform: string) {
+    if (!this.#context && this.#profile.verification.external().platforms.includes(platform)) {
+      await this.#profile.channel.send({ verification: platform });
+      return;
+    }
+    for (const [page, id] of this.#verification) {
+      if (id === platform && !page.isClosed()) {
+        await page.bringToFront();
+        return;
       }
-    } finally {
-      this.#monitoring = false;
+    }
+    throw new Error("当前没有待验证的窗口。");
+  }
+
+  // Dialogs can appear or disappear without navigation. Never refresh or collect here.
+  async #monitor(context: BrowserContext) {
+    while (!context.isClosed()) {
+      await delay(1500, undefined, { ref: false });
+      for (const page of context.pages()) {
+        const site = platformForOrigin(new URL(page.url()));
+        if (!site || page.isClosed()) continue;
+        await this.#inspect(page, site, "status").catch(() => undefined);
+      }
     }
   }
 
   async #start() {
     const context = await this.#profile.launch();
-    const stop = await this.#profile.details
-      .listen((url) => this.openListing(url))
+    const stop = await this.#profile.channel
+      .listen((action) =>
+        "listing" in action
+          ? this.openListing(action.listing)
+          : this.focusVerification(action.verification),
+      )
       .catch(() => {
-        console.error("无法接收其他窗口的房源跳转请求。");
+        console.error("无法接收其他窗口的跳转请求。");
       });
     context.once("close", () => {
       stop?.();
@@ -165,6 +176,7 @@ export class RentalBrowser {
       if ([401, 403, 429].includes(status)) this.#denied.add(page);
       else if (response.ok()) this.#denied.delete(page);
     });
+    void this.#monitor(context);
     return context;
   }
 
@@ -206,7 +218,7 @@ export class RentalBrowser {
     if (!detail || !this.#catalog().hasListing(input, detail.site.id))
       throw new Error("请从房源库选择有效的原站房源。");
     if (!this.#context && this.#profile.status() === "external") {
-      await this.#profile.details.open(input);
+      await this.#profile.channel.send({ listing: input });
       return;
     }
     const result = await this.#navigate(detail.site, detail.url, "detail");
@@ -255,6 +267,7 @@ export class RentalBrowser {
         await pending.bringToFront();
         return (await this.#inspect(pending, site, "status")).report;
       }
+      let reusable: Page | undefined;
       for (const tab of tabs) {
         const current = new URL(tab.url());
         if (this.#site(tab, current) !== site) continue;
@@ -265,7 +278,11 @@ export class RentalBrowser {
               (matchesLoginHome(site, current)
                 ? login && current.origin === target.origin
                 : this.#requested.get(tab)?.url === target.href || current.href === target.href);
-        if (mode === "detail" && !same && platformForDetail(current) === site) continue;
+        if (mode === "detail" && !same && platformForDetail(current) === site) {
+          // Leave manually opened tabs and user navigations alone.
+          if (this.#requested.get(tab)?.url !== current.href) continue;
+          reusable = tab;
+        }
         const { report } = await this.#inspect(tab, site, same ? action : "open");
         if (report.state !== "ready" || same) {
           if (!tab.isClosed()) await tab.bringToFront();
@@ -289,14 +306,20 @@ export class RentalBrowser {
 
       const first = context.pages()[0];
       const page =
-        first?.url() === "about:blank" && !this.#requested.has(first)
+        reusable ??
+        (first?.url() === "about:blank" && !this.#requested.has(first)
           ? first
-          : await context.newPage();
+          : await context.newPage());
       const paused = this.#limit(platform);
       if (paused) {
-        await page.close();
+        if (!reusable) await page.close();
         return paused;
       }
+      if (
+        reusable &&
+        (this.#requested.get(page)?.url !== page.url() || this.#verification.has(page))
+      )
+        return handoff(platform);
       this.#requested.set(page, { site, url: target.href });
       try {
         if (mode === "detail") await page.bringToFront();

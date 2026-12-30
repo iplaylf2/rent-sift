@@ -7,7 +7,7 @@ import { dataDirectory } from "@rent-sift/catalog";
 import { platforms } from "@rent-sift/platforms";
 import { chromium } from "patchright";
 
-import { detailChannel } from "./detail-channel.ts";
+import { browserChannel } from "./browser-channel.ts";
 
 export function browserProfile(directory = dataDirectory(), headless = false) {
   const root = join(directory, "rent-sift-chromium");
@@ -45,7 +45,7 @@ export function browserProfile(directory = dataDirectory(), headless = false) {
   }
 
   return {
-    details: detailChannel(root),
+    channel: browserChannel(root),
     verification: {
       set(platform: string, state: "pending" | "recovered" | undefined) {
         const signal = signals.find(({ id }) => id === platform);
