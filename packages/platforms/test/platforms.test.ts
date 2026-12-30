@@ -38,11 +38,27 @@ test("only rental lists on a supported city host can be opened", () => {
     "http://bj.5i5j.com/zufang/",
     "https://sh.lianjia.com:8080/zufang/",
     "https://sh.lianjia.com/zufang/SH123.html",
+    "https://bj.lianjia.com/ditiezufangother/",
     "https://bj.5i5j.com/user/login/?preUrl=/zufang/",
     "file:///zufang/",
   ]) {
     assert.equal(platformFor(new URL(url)), undefined, url);
   }
+});
+
+test("Lianjia subway lists link to regular rental details", () => {
+  const page = new URL("https://bj.lianjia.com/ditiezufang/li123/pg2/");
+  const site = platformFor(page)!;
+  assert.equal(site.id, "lianjia");
+  const read = listingReader(site, page)!;
+  const card = {
+    title: "整租 两居",
+    href: "/zufang/BJ100.html",
+    price: "4300 元/月",
+    details: "近地铁",
+  };
+  assert.equal(read(card)?.url, "https://bj.lianjia.com/zufang/BJ100.html");
+  assert.equal(read({ ...card, href: "/ditiezufang/li456/" }), undefined);
 });
 
 test("validate detail links and keep non-monthly prices unknown", () => {

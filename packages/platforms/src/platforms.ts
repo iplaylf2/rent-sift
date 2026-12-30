@@ -78,7 +78,7 @@ export const platforms: readonly [Platform, ...Platform[]] = [
       "https://bj.lianjia.com/zufang/",
     ),
     host: /^[a-z0-9-]+\.lianjia\.com$/,
-    listPath: /^\/zufang(?:\/|$)/,
+    listPath: /^\/(?:zufang|ditiezufang)(?:\/|$)/,
     detailPath: /^\/zufang\/[\w-]+\.html$/,
     selectors: {
       card: ".content__list--item--main",
