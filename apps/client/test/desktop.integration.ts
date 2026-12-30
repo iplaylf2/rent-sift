@@ -892,8 +892,9 @@ test("decision rows compare full costs, filter direct routes and preserve the so
   using db = new Catalog(":memory:");
   const second = {
     ...listing,
-    title: "整租·湖边 2室",
-    url: "https://hz.lianjia.com/zufang/HZ555.html",
+    title: "整租·湖边·2室",
+    platform: "5i5j" as const,
+    url: "https://hz.5i5j.com/zufang/555.html",
     monthlyRent: 2800,
   };
   db.save([{ ...listing, monthlyRent: 3000 }, second]);
@@ -926,7 +927,18 @@ test("decision rows compare full costs, filter direct routes and preserve the so
   const rows = page.locator(".decision");
   await rows.first().waitFor();
   assert.match(await rows.first().innerText(), /15,000/);
-  await page.getByLabel("对比排序").selectOption("annual");
+  const sort = page.getByLabel("对比排序");
+  await sort.selectOption("rent");
+  await rows.first().locator(".due b").getByText("¥2,800").waitFor();
+  assert.match(await rows.first().innerText(), /我爱我家/);
+  assert.match(await rows.first().innerText(), /月支出 ¥3,100/);
+  await sort.selectOption("monthly");
+  await rows.first().getByText("测试站", { exact: true }).waitFor();
+  await page.getByLabel("筛选候选").selectOption({ label: "我爱我家 · 1" });
+  await rows.first().getByText("湖边", { exact: true }).waitFor();
+  assert.equal(await rows.count(), 1);
+  await page.getByLabel("筛选候选").selectOption("all");
+  await sort.selectOption("annual");
   await rows.first().getByText("湖边", { exact: true }).waitFor();
   assert.match(await rows.first().innerText(), /37,200/);
   assert.match(await rows.first().innerText(), /未知/);

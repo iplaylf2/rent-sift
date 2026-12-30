@@ -27,8 +27,8 @@ export type Listing = typeof listing.infer;
 export const filterFields = type({
   "+": "reject",
   "city?": text.describe("城市名，省略「市」"),
-  "minRent?": type("number >= 0").describe("月租下限（元）"),
-  "maxRent?": type("number > 0").describe("月租上限（元）"),
+  "minRent?": type("number >= 0").describe("挂牌月租下限（含，元）"),
+  "maxRent?": type("number > 0").describe("挂牌月租上限（含，元），不含服务费和中介费"),
   "rentalType?": rentalTypeSchema,
   "bedrooms?": positiveInt,
   "keyword?": text.describe("标题或描述中的连续文字"),

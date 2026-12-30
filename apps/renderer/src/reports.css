@@ -626,7 +626,7 @@ main.shell:has(.reports) {
   white-space: pre-line;
 }
 .comparison[data-detailed] {
-  --fields: minmax(0, 1.65fr) 1fr 1fr 1fr 1.45fr;
+  --fields: minmax(0, 1.9fr) 1.1fr 1fr 1fr 1.5fr;
   container-type: inline-size;
 }
 .comparison[data-detailed] .compare-tools {
@@ -711,6 +711,9 @@ main.shell:has(.reports) {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+.home-name small {
+  text-wrap: balance;
 }
 .home-name strong {
   font-size: 15px;
@@ -822,7 +825,7 @@ main.shell:has(.reports) {
     color: #6d728d;
   }
   .due::before {
-    content: "月支出";
+    content: "挂牌月租";
   }
   .annual::before {
     content: "首年总额";

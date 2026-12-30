@@ -89,6 +89,14 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
   const items = () => props.report.items;
   const collected = () => !!props.report.capture;
   const detailed = () => items().some((item) => item.terms);
+  const sources = createMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { listing } of items()) {
+      const { platform } = listing;
+      counts.set(platform, (counts.get(platform) ?? 0) + 1);
+    }
+    return [...counts];
+  });
   const removed = () => props.report.size - items().length;
   const matches = createMemo(() => {
     const needle = query().trim().toLowerCase();
@@ -100,6 +108,7 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
         caution: item.caution?.trim(),
       }))
       .filter(({ terms, listing }) => {
+        if (filter().startsWith("platform:")) return filter() === "platform:" + listing.platform;
         if (filter() === "short") return terms?.shortlist;
         if (filter() === "direct") return terms?.transfers === 0;
         if (filter() === "starred") return listing.starred;
@@ -130,6 +139,8 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
       );
     function sortValue(row: (typeof rows)[number]) {
       switch (order()) {
+        case "rent":
+          return row.rent;
         case "monthly":
           return row.cost.monthly;
         case "annual":
@@ -142,8 +153,17 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
           return row.rank;
       }
     }
+    function minimum({ cost }: (typeof rows)[number]) {
+      const key = order();
+      if ((key === "annual" || key === "upfront") && "minimum" in cost)
+        return cost.minimum[key] ?? Infinity;
+      return Infinity;
+    }
     if (detailed() && order() !== "rank")
-      rows.sort((a, b) => (sortValue(a) ?? Infinity) - (sortValue(b) ?? Infinity));
+      rows.sort(
+        (a, b) =>
+          (sortValue(a) ?? Infinity) - (sortValue(b) ?? Infinity) || minimum(a) - minimum(b),
+      );
     if (low()) rows.sort((a, b) => (a.rent ?? Infinity) - (b.rent ?? Infinity));
     let group: { id: string; count: number; text: string } | undefined;
     return rows.map((row) => {
@@ -230,6 +250,13 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
               }}
             >
               <option value="all">全部候选</option>
+              <For each={sources()}>
+                {([platform, count]) => (
+                  <option value={"platform:" + platform}>
+                    {platformName(platform)} · {count}
+                  </option>
+                )}
+              </For>
               <option value="short">优先约看</option>
               <option value="direct">只看直达</option>
               <option value="starred">只看收藏</option>
@@ -244,6 +271,7 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
               }}
             >
               <option value="rank">推荐顺序</option>
+              <option value="rent">挂牌价最低</option>
               <option value="monthly">月支出最低</option>
               <option value="annual">首年最省</option>
               <option value="upfront">签约准备最少</option>
@@ -272,10 +300,10 @@ function Comparison(props: ReaderProps & { shared: string | undefined; toTop: ()
         <Show when={detailed()}>
           <div class="decision-head">
             <span>房源 · 展开看取舍</span>
-            <span>月支出 / 入住</span>
+            <span>挂牌 / 月支出</span>
             <span>首年总额</span>
             <span>签约准备</span>
-            <span>地铁通勤</span>
+            <span>地铁通勤 / 入住</span>
           </div>
         </Show>
       </div>
@@ -465,7 +493,8 @@ export function ReportReader(
             <summary>费用算法、通勤依据与筛选范围</summary>
             <p>
               月支出按挂牌租金加每月固定附加费计算。首年按 12
-              个月加一次中介费估算，不计可退押金。签约准备按首期月数预付租金和月费，另加押金、中介费。缺少费用时标为未知。实际账单以合同为准。
+              个月加一次中介费估算，不计可退押金。签约准备按首期月数预付租金和月费，另加押金、中介费。缺少部分费用时，≥
+              表示已知费用小计。按首年或签约费用排序时，先排完整报价，再按已知小计排序。实际账单以合同为准。
             </p>
             <p>{basis()}</p>
           </details>

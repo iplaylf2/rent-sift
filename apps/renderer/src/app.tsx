@@ -286,9 +286,11 @@ function App() {
                   <input
                     aria-label="月租上限"
                     type="number"
-                    min="1"
+                    min="0.01"
+                    step="any"
                     value={query().maxRent ?? ""}
-                    placeholder="月租上限"
+                    placeholder="挂牌上限"
+                    title="挂牌月租上限，不含服务费和中介费"
                     onInput={(e) =>
                       filter(
                         "maxRent",

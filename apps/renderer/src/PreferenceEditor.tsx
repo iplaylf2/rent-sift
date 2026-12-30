@@ -83,7 +83,7 @@ export function PreferenceEditor(props: {
           void save(e.currentTarget);
         }}
       >
-        <p>采集和 Agent 分析默认使用以下条件，留空不限。</p>
+        <p>采集和分析默认使用以下条件，留空不限。月租按挂牌价筛选，不含服务费和中介费。</p>
         <div class="fields">
           <label>
             城市

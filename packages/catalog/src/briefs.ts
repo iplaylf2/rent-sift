@@ -40,7 +40,9 @@ export const draft = type({
   ),
   title: text,
   summary: text.describe("先约哪几套、代价差多少、什么情况该换选择。更新时突出影响决策的变化"),
-  caveat: text.describe("来源、时效、采集限制和共同待核实事项"),
+  caveat: text.describe(
+    "分平台说明列表范围、查阅量、详情核验量、入选量和主要排除原因。注明时效、采集限制和共同待核实事项",
+  ),
   candidates: candidate.array().describe("按推荐顺序，无合适房源时传空数组"),
 });
 

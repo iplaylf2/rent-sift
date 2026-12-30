@@ -2,7 +2,7 @@ import { Check, ChevronDown, Copy, Heart } from "@lucide/solid";
 import type { Desktop } from "@rent-sift/client";
 import { createSignal, Show } from "solid-js";
 
-import { money, type SavedListing } from "./client.ts";
+import { money, platformName, type SavedListing } from "./client.ts";
 import type { costs } from "./costs.ts";
 import { ListingSource } from "./Dialogs.tsx";
 
@@ -41,10 +41,15 @@ export function DecisionRow(props: {
   const name = () =>
     listing()
       .title.replace(/^(整租|合租)·/, "")
-      .replace(/\s+\d+室.*$/, "");
+      .replace(/(?:\s+|·)\d+室.*$/, "");
   const starred = () => !!listing().starred;
   const highlights = () =>
     [facts()?.area && facts()?.area + "㎡", facts()?.floor].filter(Boolean).join(" · ");
+  const estimate = (key: "annual" | "upfront") => {
+    const cost = props.item.cost;
+    const minimum = "minimum" in cost ? cost.minimum[key] : undefined;
+    return minimum == null ? money(cost[key]) : "≥" + money(minimum);
+  };
   const ride = () => facts()?.rideMinutes;
   return (
     <li class="decision" data-open={open() || undefined}>
@@ -60,21 +65,27 @@ export function DecisionRow(props: {
             <span>
               <strong>{name()}</strong>
               {facts()?.shortlist && <em>先看</em>}
-              <small>{highlights() || listing().city}</small>
+              <small>
+                {platformName(listing().platform)} · {highlights() || listing().city}
+              </small>
             </span>
           </span>
           <span class="due">
-            <b>{money(props.item.cost.monthly)}</b>
-            <small>{facts()?.available ?? "入住待核"}</small>
+            <b>{money(props.item.rent)}</b>
+            <small>月支出 {money(props.item.cost.monthly)}</small>
           </span>
           <span class="annual">
-            <b>{money(props.item.cost.annual)}</b>
+            <b>{estimate("annual")}</b>
             <small>
-              {facts()?.brokerFee === 0 ? "无中介费" : "中介 " + money(facts()?.brokerFee ?? null)}
+              {facts()?.brokerFee === undefined
+                ? "中介费待核"
+                : facts()?.brokerFee === 0
+                  ? "无中介费"
+                  : "中介 " + money(facts()?.brokerFee ?? null)}
             </small>
           </span>
           <span class="upfront">
-            <b>{money(props.item.cost.upfront)}</b>
+            <b>{estimate("upfront")}</b>
             <small>含押金 {money(facts()?.deposit ?? null)}</small>
           </span>
           <span class="transit-plan">
@@ -86,6 +97,7 @@ export function DecisionRow(props: {
               {facts()?.route ?? "路线待核"}
               {ride() !== undefined && " · 车上约 " + ride() + " 分"}
             </small>
+            <small>{facts()?.available ?? "入住待核"}</small>
           </span>
         </button>
         <button
