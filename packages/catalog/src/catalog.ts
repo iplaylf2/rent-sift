@@ -67,6 +67,26 @@ const orders = {
   low: "monthlyRent ASC NULLS LAST, lastSeen DESC, url",
   high: "monthlyRent DESC NULLS LAST, lastSeen DESC, url",
 } satisfies Record<NonNullable<Search["order"]>, string>;
+const insertListing = `
+  INSERT INTO listing(url, platform, city, title, details, monthlyRent, rentalType, bedrooms, firstSeen, lastSeen)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(url) DO`;
+
+function listingValues(item: Listing, seen: number) {
+  return [
+    item.url,
+    item.platform,
+    item.city,
+    item.title,
+    item.details,
+    item.monthlyRent,
+    item.rentalType,
+    item.bedrooms,
+    seen,
+    seen,
+  ];
+}
+
 const pageSize = 20;
 const timeout = 5000;
 const sqliteBusy = 5;
@@ -194,41 +214,29 @@ export class Catalog {
 
   #upsert(batch: ReadonlyMap<string, Listing>, seen: number) {
     const upsert = this.#db.prepare(`
-        INSERT INTO listing(url, platform, city, title, details, monthlyRent, rentalType, bedrooms, firstSeen, lastSeen)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(url) DO UPDATE SET city=excluded.city, title=excluded.title, details=excluded.details,
+        ${insertListing} UPDATE SET city=excluded.city, title=excluded.title, details=excluded.details,
           rentalType=excluded.rentalType, bedrooms=excluded.bedrooms,
           monthlyRent=excluded.monthlyRent, lastSeen=excluded.lastSeen
         WHERE excluded.lastSeen >= listing.lastSeen`);
     const saved: Listing[] = [];
     for (const item of batch.values()) {
-      if (
-        upsert.run(
-          item.url,
-          item.platform,
-          item.city,
-          item.title,
-          item.details,
-          item.monthlyRent,
-          item.rentalType,
-          item.bedrooms,
-          seen,
-          seen,
-        ).changes
-      )
-        saved.push(item);
+      if (upsert.run(...listingValues(item, seen)).changes) saved.push(item);
     }
     return saved;
   }
 
+  #countNew(batch: ReadonlyMap<string, Listing>) {
+    const existing = this.#db
+      .prepare("SELECT count(*) AS n FROM json_each(?) WHERE value IN (SELECT url FROM listing)")
+      .get(JSON.stringify([...batch.keys()]))!;
+    return batch.size - Number(existing.n);
+  }
+
   saveCapture(batch: ReadonlyMap<string, Listing>, stats: typeof capture.infer) {
     return this.#transaction("BEGIN IMMEDIATE", () => {
-      const existing = this.#db
-        .prepare("SELECT count(*) AS n FROM json_each(?) WHERE value IN (SELECT url FROM listing)")
-        .get(JSON.stringify([...batch.keys()]))!;
+      const added = this.#countNew(batch);
       const entries = this.#upsert(batch, Date.now());
       const saved = entries.length;
-      const added = batch.size - Number(existing.n);
       const title = [
         stats.filters.city,
         stats.filters.rentalType,
@@ -280,7 +288,7 @@ export class Catalog {
     );
   }
 
-  #summary(query: Search) {
+  #selection(query: Search) {
     const conditions: string[] = [];
     const values: (number | string)[] = [];
     for (const key of ["city", "platform", "rentalType", "bedrooms"] as const) {
@@ -310,6 +318,34 @@ export class Catalog {
     if (query.starred) conditions.push("starred = 1");
     if (query.reduced) conditions.push("monthlyRent < previousRent");
     const from = `FROM current_listing${conditions.length ? ` WHERE ${conditions.join(" AND ")}` : ""}`;
+    return { from, values };
+  }
+
+  snapshots(query: Search, limit: number) {
+    const { from, values } = this.#selection(query);
+    const rowsToShare = this.#db
+      .prepare(`
+      SELECT url, platform, city, title, details, monthlyRent, rentalType, bedrooms, lastSeen
+      ${from} ORDER BY ${orders[query.order ?? "recent"]} LIMIT ?`)
+      .all(...values, limit + 1);
+    if (rowsToShare.length > limit) throw new Error(`一次最多导出 ${limit} 套，请先缩小筛选范围。`);
+    return rows.snapshot.array().assert(rowsToShare);
+  }
+
+  importSnapshots(batch: ReadonlyMap<string, typeof rows.snapshot.infer>, preview: boolean) {
+    if (preview) return this.#countNew(batch);
+    return this.#transaction("BEGIN IMMEDIATE", () => {
+      const insert = this.#db.prepare(`${insertListing} NOTHING`);
+      let added = 0;
+      for (const item of batch.values()) {
+        if (insert.run(...listingValues(item, item.lastSeen)).changes) added++;
+      }
+      return added;
+    });
+  }
+
+  #summary(query: Search) {
+    const { from, values } = this.#selection(query);
     const metrics = rows.metrics.assert(
       this.#db
         .prepare(`SELECT count(*) total, count(DISTINCT city) cityCount, count(monthlyRent) priced,

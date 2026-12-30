@@ -1,5 +1,5 @@
 import type { Archive } from "@rent-sift/catalog/briefs";
-import { type History, type Report, search } from "@rent-sift/catalog/report";
+import { type History, type Report, search, type snapshot } from "@rent-sift/catalog/report";
 import { filters, type Preferences, preferences } from "@rent-sift/rentals";
 import { type } from "arktype";
 
@@ -23,6 +23,8 @@ const saved = preferences.or("null");
 const empty = type({ "+": "reject" });
 const params = {
   search,
+  exportListings: search,
+  importListings: type({ "+": "reject", text: "string", preview: "boolean" }),
   reports: byId.partial().merge({ "+": "reject", "follow?": "boolean" }),
   deleteReport: byId,
   star: byUrl.merge({ "+": "reject", starred: "boolean" }),
@@ -41,6 +43,8 @@ const params = {
 };
 
 type Results = {
+  exportListings: (typeof snapshot.infer)[];
+  importListings: { added: number; skipped: number; sample: (typeof snapshot.infer)[] };
   reports: Archive;
   deleteReport: null;
   search: Report & { demo: boolean; preferences: Preferences | null };

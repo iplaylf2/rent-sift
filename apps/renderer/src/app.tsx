@@ -7,6 +7,7 @@ import {
   ChevronRight,
   CirclePlus,
   Database,
+  Download,
   FileText,
   Heart,
   House,
@@ -17,6 +18,7 @@ import {
   Search,
   SlidersHorizontal,
   TrendingDown,
+  Upload,
 } from "@lucide/solid";
 import { render } from "@solidjs/web";
 import {
@@ -46,6 +48,7 @@ import { Details, ListingSource } from "./Dialogs.tsx";
 import { Change, CityArt, Overview } from "./Overview.tsx";
 import { PreferenceEditor } from "./PreferenceEditor.tsx";
 import { Reports, ReportSession } from "./Reports.tsx";
+import { ExportListings, ImportListings } from "./Sharing.tsx";
 
 const tabs = {
   all: { name: "全部房源", icon: LayoutGrid },
@@ -80,12 +83,13 @@ function App() {
   const [reports, setReports] = createSignal<"latest" | number>();
   let reportSession = new ReportSession();
   const [selected, setSelected] = createSignal<SavedListing>();
-  const [dialog, setDialog] = createSignal<"capture" | "preferences">();
+  const [dialog, setDialog] = createSignal<"capture" | "preferences" | "import" | "export">();
   const [error, setError] = createSignal("");
-  const report = createDeferred(() => {
+  const search = () => {
     const { keyword, ...filters } = query();
-    return call("search", keyword?.trim() ? { ...filters, keyword } : filters);
-  });
+    return keyword?.trim() ? { ...filters, keyword } : filters;
+  };
+  const report = createDeferred(() => call("search", search()));
   const reload = () => {
     refresh(report).catch((reason) => setError(errorText(reason)));
   };
@@ -125,6 +129,12 @@ function App() {
   const mode = () => (query().starred ? "starred" : query().reduced ? "reduced" : "all");
   const add = () => setDialog("capture");
   const dismiss = () => setDialog(undefined);
+  const importButton = () => (
+    <button type="button" onClick={() => setDialog("import")}>
+      <Upload />
+      导入房源
+    </button>
+  );
   return (
     <>
       <header>
@@ -228,6 +238,7 @@ function App() {
                   <CirclePlus />
                   采集房源
                 </button>
+                {importButton()}
                 <button type="button" onClick={() => void demo(true)}>
                   浏览示例
                 </button>
@@ -308,6 +319,17 @@ function App() {
                   房源列表 <span>{report().metrics.total}</span>
                 </h2>
                 <div class="filters">
+                  <Show when={!report().demo}>
+                    {importButton()}
+                    <button
+                      type="button"
+                      disabled={!report().metrics.total}
+                      onClick={() => setDialog("export")}
+                    >
+                      <Download />
+                      导出房源
+                    </button>
+                  </Show>
                   <label class="search">
                     <Search />
                     <input
@@ -424,6 +446,12 @@ function App() {
           </>
         )}
       </main>
+      <Show when={dialog() === "import"}>
+        <ImportListings onClose={dismiss} onImport={() => setQuery({})} />
+      </Show>
+      <Show when={dialog() === "export"}>
+        <ExportListings onClose={dismiss} query={search()} />
+      </Show>
       <Show when={dialog() === "preferences"}>
         <PreferenceEditor preferences={report().preferences} onClose={dismiss} refresh={reload} />
       </Show>

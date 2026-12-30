@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/listings.ts",
+    "./share": "./src/share.ts",
     "./text": "./src/text.ts"
   },
   "dependencies": {

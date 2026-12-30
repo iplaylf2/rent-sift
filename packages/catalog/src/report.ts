@@ -20,10 +20,10 @@ const rent = listing.get("monthlyRent");
 const integer = type("number.integer & number.safe");
 const count = type("number.integer >= 0 & number.safe");
 
-export const savedListing = listing.merge({
+export const snapshot = listing.merge({ "+": "reject", lastSeen: integer });
+export const savedListing = snapshot.merge({
   "+": "reject",
   firstSeen: integer,
-  lastSeen: integer,
   starred: "0 | 1",
   previousRent: rent,
 });

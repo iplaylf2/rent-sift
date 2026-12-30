@@ -1078,3 +1078,89 @@ dialog:has(.editor) {
     display: none;
   }
 }
+
+.welcome .entry {
+  flex-wrap: wrap;
+}
+dialog:has(.share-list, .share-file) {
+  width: min(540px, 94vw);
+}
+.share-list {
+  max-height: 42vh;
+  overflow: auto;
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.share-list > * {
+  padding: 12px 15px;
+}
+.share-list > * + * {
+  border-top: 1px solid var(--line);
+}
+.share-list label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+}
+.share-list label:has(:checked) {
+  background: #f6f5fc;
+}
+.share-list input {
+  height: 16px;
+  width: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  flex: none;
+}
+.share-line {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 3px 10px;
+  overflow-wrap: anywhere;
+}
+.share-line small {
+  color: var(--muted);
+  grid-column: 1 / -1;
+}
+.share-list button {
+  width: 100%;
+}
+.share-file {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border: 1px dashed #b8acef;
+  border-radius: 10px;
+  color: var(--accent);
+  background: #f6f5fc;
+  white-space: nowrap;
+}
+.share-file:focus-within {
+  outline: 2px solid var(--accent);
+}
+.share-file span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  margin-left: auto;
+}
+.share-file input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+dialog > output {
+  display: block;
+  margin-top: 16px;
+  overflow-wrap: anywhere;
+}
+dialog:has(.share-list, .share-file) .actions {
+  flex-wrap: wrap;
+}

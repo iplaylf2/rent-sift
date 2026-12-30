@@ -54,6 +54,9 @@ test("desktop uses a private demo and saves only after manual verification", asy
   await using app = await desktop(db, client);
   const { page, button } = app;
   await button("浏览示例").click();
+  await button("示例数据 · 退出").waitFor();
+  assert.equal(await button("导入房源").count(), 0);
+  assert.equal(await button("导出房源").count(), 0);
   assert.equal(await page.locator("a.source-link").count(), 0);
   await button("下一页").click();
   await button("上一页").and(page.locator(":enabled")).waitFor();
@@ -809,4 +812,93 @@ test("a compact window opens the directory first and returns to its selected rep
   await page.waitForFunction(() => document.activeElement?.getAttribute("aria-current") === "true");
   assert.ok(await page.locator(".report-entries").evaluate((el) => el.scrollTop > 0));
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 375);
+});
+
+test("share selected matches across pages and preview a file before importing it", async () => {
+  using source = new Catalog(":memory:");
+  const rows = Array.from({ length: 21 }, (_, i) => ({
+    ...listing,
+    title: `西湖 ${i + 1} 号`,
+    url: `https://hz.lianjia.com/zufang/HZ${100 + i}.html`,
+  }));
+  source.save(
+    [...rows, { ...listing, title: "其他", url: "https://hz.lianjia.com/zufang/HZ888.html" }],
+    12345,
+  );
+  source.star(rows[0]!.url, true);
+  source.setPreferences({ filters: {}, notes: "私人备注" });
+  await using sender = await desktop(source);
+  const { page, button } = sender;
+  await page.getByLabel("搜索房源").fill("西湖");
+  await button("下一页").click();
+  await page.getByText("西湖 21 号").waitFor();
+  await button("导出房源").click();
+  await page.getByText("已选 0 / 21 套").waitFor();
+  assert.ok(await button("保存 JSON").isDisabled());
+  await button("全选").click();
+  await button("取消全选").click();
+  await page.getByRole("checkbox", { name: /西湖 1 号/ }).check();
+  await page.getByRole("checkbox", { name: /西湖 21 号/ }).check();
+  await page.getByText("已选 2 / 21 套").waitFor();
+
+  // Keep both the saved file and the copied text inside the temporary browser profile.
+  await page.evaluate(
+    () => {
+      Object.assign(window, {
+        showSaveFilePicker: async () =>
+          (await navigator.storage.getDirectory()).getFileHandle("share.json", { create: true }),
+      });
+      Object.assign(navigator.clipboard, {
+        writeText: async (text: string) => {
+          document.body.dataset.copied = text;
+        },
+      });
+    },
+    undefined,
+    { isolatedContext: false },
+  );
+  await button("复制文字").click();
+  await page.getByText(/已复制 2 套/).waitFor();
+  const copied = await page.evaluate(() => document.body.dataset.copied);
+  assert.ok(copied && copied.includes(rows[0]!.url) && copied.includes(rows[20]!.url));
+  assert.doesNotMatch(copied, /私人备注|西湖 2 号/);
+  await button("保存 JSON").click();
+  await page.getByText(/已将 2 套房源保存到/).waitFor();
+  const text = await page.evaluate(async () => {
+    const dir = await navigator.storage.getDirectory();
+    const handle = await dir.getFileHandle("share.json");
+    return (await handle.getFile()).text();
+  });
+  assert.deepEqual(JSON.parse(text), {
+    format: "rent-sift",
+    version: 1,
+    listings: [rows[0], rows[20]].map((item) => ({ ...item, lastSeen: 12345 })),
+  });
+
+  using target = new Catalog(":memory:");
+  await using receiver = await desktop(target);
+  await receiver.button("导入房源").click();
+  const file = { name: "share.json", mimeType: "application/json", buffer: Buffer.from(text) };
+  const input = receiver.page.getByLabel("房源文件");
+  await input.setInputFiles({ ...file, buffer: Buffer.from("bad") });
+  await receiver.page
+    .getByRole("alert")
+    .getByText(/无法读取 JSON/)
+    .waitFor();
+  await input.setInputFiles(file);
+  await receiver.page.getByText("预计新增 2 套，跳过 0 条重复记录").waitFor();
+  assert.equal(target.search().metrics.total, 0);
+  await receiver.button("确认导入").click();
+  await receiver.page.getByText(/已导入 2 套/).waitFor();
+  await receiver.button("查看全部房源").click();
+  await receiver.button("西湖 21 号").waitFor();
+  assert.equal(target.search({ starred: true }).metrics.total, 0);
+  assert.deepEqual(
+    target.history(rows[0]!.url).map((p) => ({ ...p })),
+    [{ seen: 12345, rent: 3200 }],
+  );
+  await receiver.button("导入房源").click();
+  await input.setInputFiles(file);
+  await receiver.page.getByText("预计新增 0 套，跳过 2 条重复记录").waitFor();
+  assert.ok(await receiver.button("确认导入").isDisabled());
 });
