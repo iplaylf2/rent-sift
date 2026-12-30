@@ -7,8 +7,8 @@ export type Report = Desktop["search"]["result"];
 export type SavedListing = Report["items"][number];
 
 export const platformName = (id: string) => platforms.find((site) => site.id === id)?.name ?? id;
-export const money = (n: number | null) =>
-  n === null ? "未知" : `¥${n.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}`;
+export const money = (n: number | null | undefined) =>
+  n == null ? "未知" : `¥${n.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}`;
 export const date = (n: number) =>
   new Date(n).toLocaleString("zh-CN", {
     month: "2-digit",

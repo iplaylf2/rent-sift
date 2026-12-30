@@ -1,4 +1,4 @@
-import { ArrowUpRight, Check, Copy, LoaderCircle, Trash2, X } from "@lucide/solid";
+import { ArrowUpRight, Check, Copy, Heart, LoaderCircle, Trash2, X } from "@lucide/solid";
 import { savedDetail } from "@rent-sift/platforms";
 import { createMemo, createSignal, For, Loading, onSettled, Show, type Element } from "solid-js";
 
@@ -48,6 +48,21 @@ function CopySource(props: { url: string; error: (message: string) => void }) {
     <button type="button" class="primary" onClick={() => void copy()}>
       {copied() ? <Check /> : <Copy />}
       {copied() ? "已复制" : "复制原始链接"}
+    </button>
+  );
+}
+
+export function Favorite(props: { item: SavedListing; star: (item: SavedListing) => void }) {
+  const starred = () => !!props.item.starred;
+  return (
+    <button
+      type="button"
+      class={`icon heart ${starred() ? "liked" : ""}`}
+      aria-label={starred() ? "取消收藏" : "收藏"}
+      aria-pressed={starred() ? "true" : "false"}
+      onClick={() => props.star(props.item)}
+    >
+      <Heart fill={starred() ? "currentColor" : "none"} />
     </button>
   );
 }

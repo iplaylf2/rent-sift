@@ -34,8 +34,8 @@ function readPreferences(form: HTMLFormElement): Preferences {
       const number = data.getAll(key)[index];
       if (number) trip[key] = Number(number);
     }
-    if (value.publicTransit) value.publicTransit.push(trip);
-    else value.publicTransit = [trip];
+    value.publicTransit ??= [];
+    value.publicTransit.push(trip);
   }
   const notes = text(data.get("notes"));
   if (notes) value.notes = notes;
@@ -83,7 +83,7 @@ export function PreferenceEditor(props: {
           void save(e.currentTarget);
         }}
       >
-        <p>采集和分析默认使用以下条件，留空不限。月租按挂牌价筛选，不含服务费和中介费。</p>
+        <p>默认按以下条件筛选，留空不限。月租按挂牌价计算。</p>
         <div class="fields">
           <label>
             城市

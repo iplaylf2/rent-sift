@@ -108,7 +108,7 @@ export class RentalBrowser {
       for (const page of context.pages()) {
         const site = platformForOrigin(new URL(page.url()));
         if (!site || page.isClosed()) continue;
-        await this.#inspect(page, site, "status").catch(() => undefined);
+        await this.#inspect(page, site, "open").catch(() => undefined);
       }
     }
   }
@@ -143,7 +143,7 @@ export class RentalBrowser {
         const site = platformForOrigin(new URL(page.url()));
         if (!site) return;
         const url = page.url();
-        const result = await inspect(page, site, "status").catch(() => undefined);
+        const result = await inspect(page, site, "open").catch(() => undefined);
         if (result?.report.verification && !page.isClosed() && page.url() === url)
           this.#track(page, site.id);
       });
@@ -199,17 +199,19 @@ export class RentalBrowser {
     if (stop) return { report: stop, listings: [] };
     const checking = this.#verification.get(page) === site.id;
     const denied = this.#denied.has(page);
-    const result = await inspect(page, site, checking ? "recovery" : denied ? "status" : action);
+    const result = await inspect(page, site, denied ? "status" : action, checking);
     if (result.report.verification && !page.isClosed()) this.#track(page, site.id);
     // A list request can return 429 while the tab is being read.
     const limit = this.#limit(site.id);
     if (limit) return { report: limit, listings: [] };
     if (denied && result.report.state === "ready")
       return { report: handoff(site.id, "原站拒绝访问，请检查原窗口。"), listings: [] };
-    if (checking && result.report.state === "ready" && !page.isClosed()) {
+    if (
+      checking &&
+      (result.report.state === "ready" || result.report.state === "unrecognized") &&
+      !page.isClosed()
+    )
       this.#track(page, undefined, true);
-      if (action === "collect") return this.#inspect(page, site, action);
-    }
     return result;
   }
 
@@ -291,15 +293,13 @@ export class RentalBrowser {
       }
       const remaining = this.#catalog().reserveNavigation(platform, Date.now(), navigationInterval);
       if (remaining > 0) {
+        const retryAfterSeconds = Math.ceil(remaining / 1000);
         return (
           this.#limit(platform) ?? {
             platform,
             state: "busy",
-            retryAfterSeconds: Math.ceil(remaining / 1000),
-            message:
-              mode === "detail"
-                ? `打开较快，请在 ${Math.ceil(remaining / 1000)} 秒后再点原页。`
-                : "打开过于频繁，请使用现有页面。",
+            retryAfterSeconds,
+            message: `打开过于频繁，请等 ${retryAfterSeconds} 秒。`,
           }
         );
       }

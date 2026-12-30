@@ -179,7 +179,9 @@ test("reports survive upgrades and repricing, link to current favorites and hono
   }
   {
     using old = new DatabaseSync(path);
-    old.exec("DROP TABLE brief_revision; DROP TABLE brief_item; DROP TABLE brief");
+    old.exec(
+      "DROP TABLE brief_terms; DROP TABLE brief_revision; DROP TABLE brief_item; DROP TABLE brief",
+    );
   }
   const analysis = {
     title: "先看西苑",
@@ -188,22 +190,12 @@ test("reports survive upgrades and repricing, link to current favorites and hono
     candidates: [second, first].map(({ url }) => ({ url, reason: "近车站", caution: "核实朝向" })),
   };
   using db = new Catalog(path);
-  assert.throws(
-    () =>
-      db.publish({ ...analysis, candidates: [...analysis.candidates, analysis.candidates[0]!] }),
-    /重复/,
-  );
-  assert.throws(
-    () =>
-      db.publish({
-        ...analysis,
-        candidates: [
-          ...analysis.candidates,
-          { url: listing(3, 3000).url, reason: "未知", caution: "未知" },
-        ],
-      }),
-    /不在房源库/,
-  );
+  for (const extra of [analysis.candidates[0]!, { url: listing(3, 3000).url, reason: "未知" }]) {
+    assert.throws(
+      () => db.publish({ ...analysis, candidates: [...analysis.candidates, extra] }),
+      /重复|不在房源库/,
+    );
+  }
   assert.equal(db.reports().history.length, 0);
   const id = db.publish(analysis);
   db.save([listing(1, 3000)], 20);
@@ -245,7 +237,7 @@ test("daily analyses keep immutable versions, independent reports and capture re
     old.save([item]);
     yesterday = old.publish(draft);
     using raw = new DatabaseSync(path);
-    raw.exec("DROP TABLE brief_revision");
+    raw.exec("DROP TABLE brief_terms; DROP TABLE brief_revision");
     raw.prepare("UPDATE brief SET created=?").run(new Date().setHours(0, 0, 0, 0) - 1);
     using reader = new Catalog(path, { readOnly: true });
     assert.equal(reader.reports().report?.id, yesterday);

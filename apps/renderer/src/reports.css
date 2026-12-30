@@ -381,7 +381,7 @@ main.shell:has(.reports) {
 .property .heart {
   color: #9297ae;
 }
-.property .heart.liked {
+.reports .heart.liked {
   color: #e94978;
 }
 .reason,
@@ -745,9 +745,6 @@ main.shell:has(.reports) {
 .transit-plan strong span {
   display: inline-block;
   max-width: 100%;
-}
-.decision .heart.liked {
-  color: #dc3665;
 }
 
 dialog:has(.assessment) {

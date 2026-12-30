@@ -11,12 +11,9 @@ import { errors, type Locator, type Page } from "patchright";
 
 import type { PageReport } from "./commands.ts";
 
-export type PageAction = "open" | "login" | "status" | "collect" | "recovery";
+export type PageAction = "open" | "login" | "status" | "collect";
 
-export function handoff(
-  platform: string,
-  message = "请检查原窗口，确认页面恢复后再继续。",
-): PageReport {
+export function handoff(platform: string, message = "请检查原窗口的页面状态。"): PageReport {
   return { platform, state: "needs_human", message };
 }
 
@@ -35,6 +32,7 @@ export async function inspect(
   page: Page,
   site: Platform,
   action: PageAction,
+  checkRecovery = false,
 ): Promise<{ report: PageReport; listings: Listing[] }> {
   const url = new URL(page.url());
   const platform = site.id;
@@ -42,13 +40,12 @@ export async function inspect(
   const read = listingReader(site, url);
   const detail = platformForDetail(url) === site;
   const login = platformForLogin(url) === site;
-  const statusOnly = !read && !matchesLoginHome(site, url);
-  if (statusOnly && platformForOrigin(url) !== site) return pause();
-  if (!read && !statusOnly && action === "collect") return pause();
+  const home = matchesLoginHome(site, url);
+  if (platformForOrigin(url) !== site || (home && action === "collect")) return pause();
 
   const snapshot = await page
     .evaluate(
-      ({ selectors, action: intent, expectedUrl, entry, kind }) => {
+      ({ selectors, intent, expectedUrl, entry, kind, recovering }) => {
         // oxlint-disable-next-line unicorn/consistent-function-scoping -- Patchright serializes this callback into the page.
         function visible(node: HTMLElement) {
           if (!node.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
@@ -71,7 +68,8 @@ export async function inspect(
           ),
           visibleText,
         );
-        if (!document.querySelector(selectors.card)) prompts.push(visibleText(document.body));
+        const cards = document.querySelectorAll<HTMLElement>(selectors.card);
+        if (!cards.length) prompts.push(visibleText(document.body));
         const challenge = [
           'iframe[src*="captcha" i]',
           'iframe[title*="验证"]',
@@ -98,21 +96,36 @@ export async function inspect(
         )
           return "login";
 
-        if (intent === "recovery") {
+        if (recovering) {
           if (document.readyState === "loading") return "waiting";
-          if (kind === "list") {
-            return Array.from(document.querySelectorAll<HTMLElement>(selectors.card)).some(
-              (card) => visible(card) && visibleText(card.querySelector(selectors.link)).trim(),
-            )
+          if (kind === "detail") {
+            const text = visibleText(document.body);
+            return /元\s*\/\s*月/.test(text) && /房屋信息|租赁方式|起租日期|出租方式/.test(text)
               ? "ready"
               : "waiting";
           }
-          const text = visibleText(document.body);
-          return kind === "detail" &&
-            /元\s*\/\s*月/.test(text) &&
-            /房屋信息|租赁方式|起租日期|出租方式/.test(text)
-            ? "ready"
-            : "waiting";
+          if (kind !== "list") return "waiting";
+        }
+        if (recovering || intent === "collect") {
+          const rows = [];
+          for (const card of cards) {
+            if (!visible(card)) continue;
+            const link = card.querySelector<HTMLAnchorElement>(selectors.link);
+            if (!link) continue;
+            const title = visibleText(link).trim();
+            if (!title) continue;
+            if (intent !== "collect") return "ready";
+            rows.push({
+              href: link.getAttribute("href") ?? "",
+              title,
+              price: visibleText(card.querySelector(selectors.price)),
+              details: Array.from(
+                card.querySelectorAll<HTMLElement>(selectors.details),
+                visibleText,
+              ).join(" "),
+            });
+          }
+          return recovering && !rows.length ? "waiting" : rows;
         }
 
         function isLogin(node: HTMLElement) {
@@ -157,24 +170,12 @@ export async function inspect(
           control.click();
           return "clicked";
         }
-        if (intent === "open") return "ready";
-        return Array.from(document.querySelectorAll<HTMLElement>(selectors.card))
-          .filter(visible)
-          .map((card) => {
-            const link = card.querySelector<HTMLAnchorElement>(selectors.link);
-            return {
-              href: link?.getAttribute("href") ?? "",
-              title: visibleText(link),
-              price: visibleText(card.querySelector(selectors.price)),
-              details: Array.from(card.querySelectorAll<HTMLElement>(selectors.details))
-                .map(visibleText)
-                .join(" "),
-            };
-          });
+        return "ready";
       },
       {
         selectors: site.selectors,
-        action: statusOnly && action !== "recovery" ? "status" : action,
+        intent: read || home ? action : "open",
+        recovering: checkRecovery,
         kind: detail ? "detail" : read ? "list" : "other",
         expectedUrl: url.href,
         entry:
@@ -194,25 +195,21 @@ export async function inspect(
       listings: [],
     };
   if (!snapshot || page.url() !== url.href) return pause();
-  if (snapshot === "visible" || snapshot === "title") {
-    const result = pause(
-      snapshot === "visible"
-        ? "原窗口显示验证提示，请按页面指引处理。正在自动检测页面恢复状态。"
-        : "页面标题出现验证提示，未看到验证控件。正在自动检测页面恢复状态。",
-    );
+  if (snapshot === "visible" || snapshot === "title" || snapshot === "waiting") {
+    const message = {
+      visible: "原窗口显示验证提示，请在原站处理。",
+      title: "页面标题提示验证，未看到验证控件。",
+      waiting: "等待原窗口显示房源。",
+    };
+    const result = pause(message[snapshot]);
     result.report.verification = snapshot;
-    return result;
-  }
-  if (snapshot === "waiting") {
-    const result = pause("正在等待原窗口显示房源。");
-    result.report.verification = "waiting";
     return result;
   }
   if (snapshot === "restricted") return pause("原窗口提示访问受限，请暂停并检查原站。");
   if (login || snapshot === "login") return pause("请在原窗口完成登录后确认。");
   if (detail)
     return { report: { platform, state: "ready", message: "已打开房源详情。" }, listings: [] };
-  if (statusOnly) return pause();
+  if (!read && !home) return pause();
   if (snapshot === "clipped") return pause("请拉宽原窗口后手动点击「登录」。");
   if (snapshot === "clicked" || snapshot === "manual") {
     const opened =

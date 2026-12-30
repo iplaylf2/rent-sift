@@ -46,23 +46,8 @@ test("only rental lists on a supported city host can be opened", () => {
   }
 });
 
-test("Lianjia subway lists link to regular rental details", () => {
+test("subway lists accept regular rental details and keep non-monthly prices unknown", () => {
   const page = new URL("https://bj.lianjia.com/ditiezufang/li123/pg2/");
-  const site = platformFor(page)!;
-  assert.equal(site.id, "lianjia");
-  const read = listingReader(site, page)!;
-  const card = {
-    title: "整租 两居",
-    href: "/zufang/BJ100.html",
-    price: "4300 元/月",
-    details: "近地铁",
-  };
-  assert.equal(read(card)?.url, "https://bj.lianjia.com/zufang/BJ100.html");
-  assert.equal(read({ ...card, href: "/ditiezufang/li456/" }), undefined);
-});
-
-test("validate detail links and keep non-monthly prices unknown", () => {
-  const page = new URL("https://bj.lianjia.com/zufang/");
   const read = listingReader(platformFor(page)!, page)!;
   const card = {
     title: "  整租  两居 ",
@@ -87,6 +72,7 @@ test("validate detail links and keep non-monthly prices unknown", () => {
     "javascript:alert(1)",
     "//sh.lianjia.com/zufang/1.html",
     "/zufang/pg2/",
+    "/ditiezufang/li456/",
   ]) {
     assert.equal(read({ ...card, href }), undefined);
   }

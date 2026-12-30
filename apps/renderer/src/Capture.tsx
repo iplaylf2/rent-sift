@@ -68,7 +68,7 @@ export function VerificationNotice(props: { check?: () => void; tabs?: Tab[] | u
           <ShieldAlert />
           <div>
             <strong>{notice()?.platforms.map(platformName).join("、")} · 检测到验证提示</strong>
-            <div>{failure() || "请在原窗口完成验证，系统会自动检测页面恢复状态。"}</div>
+            <div>{failure() || "请在原站验证，系统会自动检测恢复状态。"}</div>
           </div>
           <For each={notice()?.platforms}>
             {(platform) => (
@@ -229,14 +229,11 @@ export function Capture(props: {
     const id = ++request;
     try {
       const current = await call("browserStatus", {});
-      if (request === id) {
-        setStatus(current);
-      }
+      if (request === id) setStatus(current);
     } catch (e) {
-      if (request === id) {
-        setStatus(undefined);
-        setMessages([errorText(e)]);
-      }
+      if (request !== id) return;
+      setStatus(undefined);
+      setMessages([errorText(e)]);
     }
   }
   function refresh() {

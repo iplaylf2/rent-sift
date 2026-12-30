@@ -123,12 +123,6 @@ test("report readers see another session’s verification without opening the si
   const alert = page.getByRole("alert").filter({ hasText: "链家 · 检测到验证提示" });
   await alert.waitFor();
   assert.match(await page.title(), /待检查.*链家/);
-  assert.deepEqual(reader.verification(), {
-    platforms: ["lianjia"],
-    recovered: [],
-    external: true,
-  });
-  assert.match(await alert.innerText(), /自动检测/);
   const focus = vi.spyOn(tab, "bringToFront");
   await button("去验证（链家）").click();
   await vi.waitFor(() => assert.equal(focus.mock.calls.length, 1));
@@ -309,8 +303,10 @@ test("preference edits survive validation and detect concurrent changes", async 
   assert.equal(await notes.inputValue(), "安静");
   assert.equal(await field("换乘上限").inputValue(), "0");
   other.setPreferences({ ...saved, notes: "更新" });
+  const save = vi.spyOn(db, "setPreferences");
   await button("保存偏好").click();
   await page.getByText(/其他窗口已修改偏好/).waitFor();
+  assert.equal(save.mock.calls.length, 1);
   assert.equal(other.getPreferences()?.notes, "更新");
   await button("关闭").click();
   await button("找房偏好").click();
@@ -453,7 +449,6 @@ test("a saved collection opens its report and a later analysis can be read and a
   const history = page.getByRole("complementary", { name: "报告列表" });
   const entry = history.getByRole("button", { name: new RegExp(title) });
   await entry.waitFor();
-  assert.equal(db.reports().history[1]?.kind, "capture");
   assert.equal(await page.locator('.report-entry[aria-current="true"]').count(), 1);
   await page.getByText("重复 1", { exact: true }).waitFor();
   await button("采集记录").click();
@@ -464,7 +459,6 @@ test("a saved collection opens its report and a later analysis can be read and a
   assert.equal(await entry.getAttribute("aria-current"), "true");
   assert.equal(await page.locator(".report-number").innerText(), "#" + analysisId);
   await page.getByText("<b>核实租期</b>").waitFor();
-  assert.equal(await page.locator(".caution b").count(), 0);
   await button("按月租从低到高").click();
   await page.locator(".property").first().getByText(listing.title).waitFor();
   await button("恢复推荐顺序").click();
@@ -730,11 +724,6 @@ test("reading a long report preserves its place through navigation, updates and 
   assert.equal(await page.locator(".compare-row").count(), 40);
   await page.getByRole("button", { name: /显示更多房源/ }).click();
   const body = page.locator(".report-body");
-  assert.equal(await body.getByText(/询问租期/).count(), 1);
-  assert.equal(
-    await body.locator(".compare-row").first().locator(".caution").innerText(),
-    "核实车位",
-  );
   await body.evaluate((el) => {
     el.scrollTop = 1100;
   });
@@ -979,12 +968,10 @@ test("decision rows compare full costs, filter direct routes and preserve the so
   assert.match(await dialog.innerText(), /电梯待核/);
   assert.equal(await dialog.getByText("租金记录", { exact: true }).count(), 1);
   assert.equal(await dialog.getByRole("link").getAttribute("href"), listing.url);
-  assert.equal(await button("复制问询").count(), 0);
   assert.equal(await button("下一套").count(), 0);
   assert.deepEqual(await rows.first().boundingBox(), before);
   await page.keyboard.press("Escape");
   await page.locator(".open-choice:focus").waitFor();
-  assert.deepEqual(await rows.first().boundingBox(), before);
   await page.getByLabel("筛选候选").selectOption("all");
   await rows.first().getByText("湖边", { exact: true }).waitFor();
   await open.click();

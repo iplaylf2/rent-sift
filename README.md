@@ -1,6 +1,6 @@
 # Rent Sift
 
-本地租房筛选工具，支持桌面端和外部 Agent。[安装、采集、分享与备份](apps/client/USAGE.md)
+本地租房筛选工具。[安装、采集、分享、Agent 接入与备份](apps/client/USAGE.md)
 
 ## 在图形桌面下从源码运行
 

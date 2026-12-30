@@ -177,9 +177,9 @@ test(
       target: sent.reportId,
       candidates: [{ ...entry, terms: segment }],
     });
-    assert.deepEqual(db.reports().report?.items[0]?.terms, segment);
-    assert.equal(db.reports().report?.id, revision.structuredContent.reportId);
-    assert.equal(db.reports().history[0]?.versions[0]?.id, sent.reportId);
+    const updated = db.reports(revision.structuredContent.reportId).report;
+    assert.deepEqual(updated?.items[0]?.terms, segment);
+    assert.equal(updated?.series, sent.reportId);
     await call("publish_report", { ...report, target: "new" });
     assert.equal(db.reports().history.length, 2);
     child.stdin.end();

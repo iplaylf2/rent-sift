@@ -1,10 +1,10 @@
-import { ChevronRight, Heart } from "@lucide/solid";
+import { ChevronRight } from "@lucide/solid";
 import type { Desktop } from "@rent-sift/client";
 import { Show } from "solid-js";
 
 import { money, type SavedListing } from "./client.ts";
 import type { costs } from "./costs.ts";
-import { ListingSource } from "./Dialogs.tsx";
+import { Favorite, ListingSource } from "./Dialogs.tsx";
 
 type Item = NonNullable<Desktop["reports"]["result"]["report"]>["items"][number];
 type Decision = Omit<Item, "caution"> & {
@@ -20,8 +20,9 @@ function estimate(cost: Decision["cost"], key: "annual" | "upfront") {
 function Commute(props: { item: Decision }) {
   const facts = () => props.item.terms;
   const itinerary = () => {
-    const { station, destination, route, transfers, rideMinutes } = facts() ?? {};
-    if (!station || !destination) return undefined;
+    const trip = facts();
+    if (!trip?.station || !trip.destination) return undefined;
+    const { route, transfers, rideMinutes } = trip;
     const line =
       route ??
       (transfers === undefined ? undefined : transfers === 0 ? "直达" : `换乘 ${transfers} 次`);
@@ -32,8 +33,10 @@ function Commute(props: { item: Decision }) {
   return (
     <span class="transit-plan">
       <strong>
-        <span>{facts()?.station ?? "上车站未记录"}</span> →{" "}
-        <span>{facts()?.destination ?? "目的地未记录"}</span>
+        <Show when={facts()?.station || facts()?.destination} fallback="通勤未知">
+          <span>{facts()?.station ?? "上车站未记录"}</span> →{" "}
+          <span>{facts()?.destination ?? "目的地未记录"}</span>
+        </Show>
       </strong>
       <Show when={itinerary()}>{(text) => <small>{text()}</small>}</Show>
       <small>
@@ -59,7 +62,6 @@ export function DecisionRow(props: {
     listing()
       .title.replace(/^(整租|合租)·/, "")
       .replace(/(?:\s+|·)\d+室.*$/, "");
-  const starred = () => !!listing().starred;
   const highlights = () =>
     [facts()?.area && facts()?.area + "㎡", facts()?.floor].filter(Boolean).join(" · ");
   return (
@@ -84,23 +86,15 @@ export function DecisionRow(props: {
             ? "中介费待核"
             : facts()?.brokerFee === 0
               ? "无中介费"
-              : "中介 " + money(facts()?.brokerFee ?? null)}
+              : "中介 " + money(facts()?.brokerFee)}
         </small>
       </span>
       <span class="upfront">
         <b>{estimate(props.item.cost, "upfront")}</b>
-        <small>含押金 {money(facts()?.deposit ?? null)}</small>
+        <small>含押金 {money(facts()?.deposit)}</small>
       </span>
       <Commute item={props.item} />
-      <button
-        type="button"
-        class={`icon heart ${starred() ? "liked" : ""}`}
-        aria-label={starred() ? "取消收藏" : "收藏"}
-        aria-pressed={starred() ? "true" : "false"}
-        onClick={() => props.star(listing())}
-      >
-        <Heart fill={starred() ? "currentColor" : "none"} />
-      </button>
+      <Favorite item={listing()} star={props.star} />
     </li>
   );
 }
@@ -111,7 +105,7 @@ export function DecisionDetails(props: { item: Decision }) {
     <section class="assessment" aria-label="报告分析">
       <Commute item={props.item} />
       {facts()?.station && facts()?.destination && facts()?.rideMinutes !== undefined && (
-        <small>乘车时间仅计车内时长，不含步行和等车。</small>
+        <small>乘车时间不含步行和等车。</small>
       )}
       <Show when={props.item.reason}>{(text) => <p>{text()}</p>}</Show>
       <Show when={props.item.caution}>
@@ -130,7 +124,7 @@ export function DecisionDetails(props: { item: Decision }) {
         </div>
         <div>
           <dt>月附加费</dt>
-          <dd>{money(facts()?.monthlyFee ?? null)}</dd>
+          <dd>{money(facts()?.monthlyFee)}</dd>
         </div>
         <div>
           <dt>月支出</dt>
@@ -138,11 +132,11 @@ export function DecisionDetails(props: { item: Decision }) {
         </div>
         <div>
           <dt>押金</dt>
-          <dd>{money(facts()?.deposit ?? null)}</dd>
+          <dd>{money(facts()?.deposit)}</dd>
         </div>
         <div>
           <dt>中介费</dt>
-          <dd>{money(facts()?.brokerFee ?? null)}</dd>
+          <dd>{money(facts()?.brokerFee)}</dd>
         </div>
         <div>
           <dt>首期</dt>
@@ -161,7 +155,7 @@ export function DecisionDetails(props: { item: Decision }) {
           <dd>{money(props.item.cost.annual === null ? null : props.item.cost.annual / 12)}</dd>
         </div>
       </dl>
-      {"minimum" in props.item.cost && <small>≥ 仅计入已知费用，未披露的收费待核实。</small>}
+      {"minimum" in props.item.cost && <small>≥ 表示已知费用小计。</small>}
       {props.item.listing.monthlyRent !== props.item.rent && (
         <p>现挂牌 {money(props.item.listing.monthlyRent)}，以上按报告当时报价计算。</p>
       )}

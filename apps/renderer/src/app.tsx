@@ -44,7 +44,7 @@ import {
   type Query,
   type SavedListing,
 } from "./client.ts";
-import { Details, ListingSource } from "./Dialogs.tsx";
+import { Details, Favorite, ListingSource } from "./Dialogs.tsx";
 import { Change, CityArt, Overview } from "./Overview.tsx";
 import { PreferenceEditor } from "./PreferenceEditor.tsx";
 import { Reports, ReportSession } from "./Reports.tsx";
@@ -232,7 +232,7 @@ function App() {
                 本地房源库
               </span>
               <h1>从第一套房源开始</h1>
-              <p>在浏览器里筛选房源，保存到本机后比较月租、跟踪降价。</p>
+              <p>在原站筛选，保存到本机比较租金。</p>
               <div class="entry">
                 <button type="button" class="primary" onClick={add}>
                   <CirclePlus />
@@ -395,15 +395,7 @@ function App() {
                           </td>
                           <td>{date(item().lastSeen)}</td>
                           <td>
-                            <button
-                              type="button"
-                              class={`icon heart ${item().starred ? "liked" : ""}`}
-                              aria-label={item().starred ? "取消收藏" : "收藏"}
-                              aria-pressed={item().starred ? "true" : "false"}
-                              onClick={() => void star(item())}
-                            >
-                              <Heart fill={item().starred ? "currentColor" : "none"} />
-                            </button>
+                            <Favorite item={item()} star={(listing) => void star(listing)} />
                           </td>
                         </tr>
                       )}

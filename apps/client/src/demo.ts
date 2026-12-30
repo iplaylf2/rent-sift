@@ -63,7 +63,7 @@ export function createDemo() {
     title: "杭州整租两居 · 付款方式与居住条件",
     summary:
       "文新两套同价。想少爬楼先看晴川里，需要月付先看棠溪苑。南星的江南公馆每月多 100 元，面积多 2㎡。",
-    caveat: "示例房源均为合成数据。挂牌月租不含物业费。约看前先确认入住日期和到地铁站的步行时间。",
+    caveat: "合成示例。挂牌价不含物业费，入住日期待核实。",
     candidates: picks.map((item) => ({
       url: item.url,
       reason: item.details,
