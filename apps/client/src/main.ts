@@ -9,7 +9,8 @@ import { type } from "arktype";
 
 import { RentalBrowser } from "./browser.ts";
 
-const handoff = "登录、验证或限流时保留窗口，等用户确认，勿自动重试。";
+const handoff =
+  "保留原窗口，勿刷新或重试失败请求。验证时用 browser_status 观察原页，房源恢复后可继续已授权任务，无需再确认。登录或限流时等用户确认。";
 const empty = type({ "+": "reject" });
 const preferenceOption = type.boolean
   .describe("本次参数优先于偏好，缺少指定条件的房源会被排除。")

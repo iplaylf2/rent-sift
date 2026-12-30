@@ -1,3 +1,5 @@
+import { setTimeout as delay } from "node:timers/promises";
+
 import type { Catalog } from "@rent-sift/catalog";
 import {
   matchesLoginHome,
@@ -31,6 +33,8 @@ export class RentalBrowser {
   #context: Promise<BrowserContext> | undefined;
   #profile: BrowserProfile;
   #verification = new Map<Page, string>();
+  #recovered = new Map<string, Page>();
+  #monitoring = false;
   #opening = false;
   #tabIds = new WeakMap<Page, number>();
   #lastId = 0;
@@ -56,21 +60,49 @@ export class RentalBrowser {
   }
 
   verification() {
-    if (!this.#context) return { platforms: this.#profile.verification.external(), external: true };
-    return { platforms: [...new Set(this.#verification.values())], external: false };
+    if (!this.#context) return { ...this.#profile.verification.external(), external: true };
+    return {
+      platforms: [...new Set(this.#verification.values())],
+      recovered: [...this.#recovered.keys()],
+      external: false,
+    };
   }
 
-  #track(page: Page, platform?: string) {
+  #dismiss(platform: string) {
+    if (this.#recovered.delete(platform)) this.#profile.verification.set(platform, undefined);
+  }
+
+  #track(page: Page, platform?: string, recovered = false) {
     const previous = this.#verification.get(page);
     if (previous === platform) return;
     this.#verification.delete(page);
     if (platform) this.#verification.set(page, platform);
+    if (previous && ![...this.#verification.values()].includes(previous)) {
+      if (recovered) this.#recovered.set(previous, page);
+      this.#profile.verification.set(previous, recovered ? "recovered" : undefined);
+    }
+    if (platform) {
+      this.#recovered.delete(platform);
+      this.#profile.verification.set(platform, "pending");
+    }
+    void this.#monitor();
+  }
+
+  // Observe only challenged documents. Never navigate or collect from the timer.
+  async #monitor() {
+    if (this.#monitoring || !this.#verification.size) return;
+    this.#monitoring = true;
     try {
-      if (previous && ![...this.#verification.values()].includes(previous))
-        this.#profile.verification.set(previous, false);
-      if (platform) this.#profile.verification.set(platform, true);
-    } catch {
-      console.error("无法共享验证提示，请在原窗口检查。");
+      while (this.#verification.size) {
+        await delay(1500, undefined, { ref: false });
+        for (const [page, platform] of this.#verification) {
+          const site = platformForOrigin(new URL(page.url()));
+          if (site?.id !== platform || page.isClosed()) continue;
+          await this.#inspect(page, site, "status").catch(() => undefined);
+        }
+      }
+    } finally {
+      this.#monitoring = false;
     }
   }
 
@@ -84,12 +116,19 @@ export class RentalBrowser {
     context.once("close", () => {
       stop?.();
       this.#verification.clear();
+      this.#recovered.clear();
       this.#context = undefined;
     });
     const watch = (page: Page) => {
-      page.once("close", () => this.#track(page));
-      // Redirects must not clear a pending verification before the user checks it.
+      const clearRecovery = () => {
+        for (const [platform, tab] of this.#recovered) if (tab === page) this.#dismiss(platform);
+      };
+      page.once("close", () => {
+        clearRecovery();
+        this.#track(page);
+      });
       page.on("domcontentloaded", async () => {
+        clearRecovery();
         const site = platformForOrigin(new URL(page.url()));
         if (!site) return;
         const url = page.url();
@@ -143,19 +182,22 @@ export class RentalBrowser {
     };
   }
 
-  async #inspect(page: Page, site: Platform, action: PageAction) {
+  async #inspect(page: Page, site: Platform, action: PageAction): ReturnType<typeof inspect> {
     const stop = this.#limit(site.id);
     if (stop) return { report: stop, listings: [] };
+    const checking = this.#verification.get(page) === site.id;
     const denied = this.#denied.has(page);
-    const result = await inspect(page, site, denied ? "status" : action);
+    const result = await inspect(page, site, checking ? "recovery" : denied ? "status" : action);
     if (result.report.verification && !page.isClosed()) this.#track(page, site.id);
-    else if (result.report.state === "ready" || result.report.state === "needs_human")
-      this.#track(page);
     // A list request can return 429 while the tab is being read.
     const limit = this.#limit(site.id);
     if (limit) return { report: limit, listings: [] };
     if (denied && result.report.state === "ready")
       return { report: handoff(site.id, "原站拒绝访问，请检查原窗口。"), listings: [] };
+    if (checking && result.report.state === "ready" && !page.isClosed()) {
+      this.#track(page, undefined, true);
+      if (action === "collect") return this.#inspect(page, site, action);
+    }
     return result;
   }
 
@@ -201,14 +243,13 @@ export class RentalBrowser {
       });
       const context = await this.#context;
       const tabs = context.pages();
-      const challenged = tabs.find((tab) => this.#verification.get(tab) === platform);
-      if (challenged) {
+      for (const challenged of tabs) {
+        if (this.#verification.get(challenged) !== platform) continue;
         await challenged.bringToFront();
         const { report } = await this.#inspect(challenged, site, "status");
-        return report.state === "ready"
-          ? handoff(platform, "原窗口当前未见验证提示，请确认后再继续。")
-          : report;
+        if (report.state !== "ready") return report;
       }
+      this.#dismiss(platform);
       const pending = tabs.find((tab) => platformForLogin(new URL(tab.url())) === site);
       if (pending) {
         await pending.bringToFront();
@@ -322,12 +363,13 @@ export class RentalBrowser {
       if (!site || matchesLoginHome(site, url) || platformForDetail(url)) continue;
       if ([...this.#verification].some(([tab, id]) => tab !== page && id === site.id)) {
         pages.push({
-          ...handoff(site.id, "同平台窗口出现验证提示，请检查原窗口后确认。"),
+          ...handoff(site.id, "同平台窗口出现验证提示，正在等待原页面恢复。"),
           count: 0,
         });
         continue;
       }
       const result = await this.#inspect(page, site, "collect");
+      if (result.report.state === "ready") this.#dismiss(site.id);
       pages.push({ ...result.report, count: result.listings.length });
       items.push(...result.listings);
     }

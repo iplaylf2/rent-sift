@@ -717,6 +717,13 @@ button.subtle {
   box-shadow: inset 4px 0 #d97706;
   border-radius: 10px;
 }
+output.verification {
+  color: #165545;
+  background: #edf9f4;
+  box-shadow: inset 4px 0 #228567;
+  border-radius: 10px;
+  padding: 12px 16px;
+}
 .verification {
   display: flex;
   align-items: center;
@@ -918,7 +925,7 @@ dialog:has(.editor) {
 .transit span {
   color: #65519f;
 }
-.capture output,
+.capture output:not(.verification),
 .capture output > span {
   display: block;
 }

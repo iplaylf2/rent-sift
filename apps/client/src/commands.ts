@@ -9,7 +9,7 @@ export type PageReport = {
   message: string;
   retryAfterSeconds?: number;
   account?: "signedIn" | "signedOut";
-  verification?: "visible" | "title";
+  verification?: "visible" | "title" | "waiting";
 };
 
 export type BrowserStatus = {
@@ -55,7 +55,7 @@ type Results = {
   demo: null;
   setPreferences: null;
   browserStatus: BrowserStatus;
-  verification: { platforms: string[]; external: boolean };
+  verification: { platforms: string[]; recovered: string[]; external: boolean };
   focus: null;
   clearLogin: null;
   close: null;

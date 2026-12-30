@@ -78,8 +78,7 @@ test("desktop uses a private demo and saves only after manual verification", asy
   assert.equal(db.search().metrics.total, 0);
 
   await pageAt().setContent(card);
-  await button("刷新状态").click();
-  await page.getByText(/当前未见验证提示/).waitFor();
+  await page.getByText(/我爱我家 · 房源页面已恢复/).waitFor({ timeout: 7000 });
   assert.equal(db.search().metrics.total, 0);
   await button("保存当前房源").click();
   await page.getByText("已保存或更新 1 套房源").waitFor();
@@ -124,12 +123,17 @@ test("report readers see another session’s verification without opening the si
   const alert = page.getByRole("alert").filter({ hasText: "链家 · 检测到验证提示" });
   await alert.waitFor();
   assert.match(await page.title(), /待检查.*链家/);
-  assert.deepEqual(reader.verification(), { platforms: ["lianjia"], external: true });
-  assert.match(await alert.innerText(), /发起采集的会话/);
+  assert.deepEqual(reader.verification(), {
+    platforms: ["lianjia"],
+    recovered: [],
+    external: true,
+  });
+  assert.match(await alert.innerText(), /自动检测/);
   assert.equal(await button("检查窗口").count(), 0);
-  await tab.setContent("房源详情");
-  await owner.status();
-  await alert.waitFor({ state: "detached" });
+  await tab.setContent("房屋信息 3500 元/月");
+  await page.getByText(/链家 · 房源页面已恢复/).waitFor({ timeout: 7000 });
+  assert.equal(await alert.count(), 0);
+  assert.equal(db.search().metrics.total, 0);
   assert.equal(await page.title(), originalTitle);
   assert.deepEqual(requests, [list, detail]);
 });

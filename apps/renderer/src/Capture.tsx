@@ -21,6 +21,7 @@ type Tab = Status["tabs"][number];
 export function VerificationNotice(props: { check: () => void; tabs?: Tab[] | undefined }) {
   const [notice, setNotice] = createSignal<Desktop["verification"]["result"]>();
   const names = () => notice()?.platforms.map(platformName).join("、");
+  const recovered = () => notice()?.recovered.map(platformName).join("、");
   onSettled(() => {
     const title = document.title;
     let active = true;
@@ -30,6 +31,8 @@ export function VerificationNotice(props: { check: () => void; tabs?: Tab[] | un
       if (!active) return;
       if (next) {
         setNotice(next);
+        if (props.tabs?.some((tab) => tab.verification && next.recovered.includes(tab.platform)))
+          props.check();
         document.title = next.platforms.length
           ? `待检查 · ${next.platforms.map(platformName).join("、")} · Rent Sift`
           : title;
@@ -44,24 +47,31 @@ export function VerificationNotice(props: { check: () => void; tabs?: Tab[] | un
     };
   });
   return (
-    <Show when={names() && !props.tabs?.some((tab) => tab.verification)}>
-      <section class="verification" role="alert">
-        <ShieldAlert />
-        <div>
-          <strong>{names()} · 检测到验证提示</strong>
+    <>
+      <Show when={names() && !props.tabs?.some((tab) => tab.verification)}>
+        <section class="verification" role="alert">
+          <ShieldAlert />
           <div>
-            {notice()?.external
-              ? "检查原窗口后，回到发起采集的会话确认。"
-              : "确认原窗口状态后手动继续。"}
+            <strong>{names()} · 检测到验证提示</strong>
+            <div>请保留原窗口，按原站指引操作。正在自动检测页面恢复状态。</div>
           </div>
-        </div>
-        <Show when={!notice()?.external}>
-          <button type="button" onClick={props.check}>
-            检查窗口
-          </button>
-        </Show>
-      </section>
-    </Show>
+          <Show when={!notice()?.external}>
+            <button type="button" onClick={props.check}>
+              检查窗口
+            </button>
+          </Show>
+        </section>
+      </Show>
+      <Show when={recovered()}>
+        <output class="verification">
+          <ShieldCheck />
+          <div>
+            <strong>{recovered()} · 房源页面已恢复</strong>
+            <div>{notice()?.external ? "可在发起采集的会话继续。" : "可继续浏览或保存房源。"}</div>
+          </div>
+        </output>
+      </Show>
+    </>
   );
 }
 
@@ -117,6 +127,7 @@ function PlatformRow(props: {
           {site.name} · {city()}
           {state().focus?.verification === "visible" && " · 需要验证"}
           {state().focus?.verification === "title" && " · 请核对页面"}
+          {state().focus?.verification === "waiting" && " · 等待房源显示"}
         </strong>
         <small
           class={state().pending ? "attention" : ""}
@@ -197,19 +208,6 @@ export function Capture(props: {
     try {
       const current = await call("browserStatus", {});
       if (request === id) {
-        const cleared = status()?.tabs.filter(
-          (previous) =>
-            previous.verification &&
-            current.tabs.some((tab) => tab.id === previous.id && tab.state === "ready") &&
-            !current.tabs.some((tab) => tab.platform === previous.platform && tab.verification),
-        );
-        if (cleared?.length) {
-          const names = [...new Set(cleared.map((tab) => platformName(tab.platform)))];
-          setMessages((existing) => [
-            ...existing,
-            `${names.join("、")} · 当前未见验证提示，确认后手动继续。`,
-          ]);
-        }
         setStatus(current);
       }
     } catch (e) {

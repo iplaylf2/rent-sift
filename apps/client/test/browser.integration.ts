@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import { RentalBrowser } from "../src/browser.ts";
 import { html, session } from "./session.ts";
@@ -113,6 +113,35 @@ test("a title alone prompts a check without asserting a visible challenge", asyn
   assert.deepEqual(requests, [lianjia]);
 });
 
+test("recovery requires visible rentals in every challenged tab without a request or save", async (t) => {
+  const { client, pageAt, newPage, requests, db } = session(t, (route) =>
+    route.fulfill(html("<title>安全检测中</title>正在校验浏览器环境")),
+  );
+  assert.equal((await client.open(lianjia)).verification, "visible");
+  const detail = await newPage();
+  await detail.goto(lianjia + "BJ100.html");
+  await client.status();
+  await pageAt().setContent(`<div hidden>${card}</div>`);
+  await detail.setContent("正在加载");
+  assert.deepEqual(
+    (await client.status()).tabs.map((tab) => tab.verification),
+    ["waiting", "waiting"],
+  );
+  await pageAt().setContent(card);
+  await detail.setContent("<dialog open>请先登录</dialog>房屋信息 3900元/月");
+  assert.equal((await client.status()).tabs[1]?.state, "needs_human");
+  assert.deepEqual(client.verification().recovered, []);
+  await detail.setContent("房屋信息 3900元/月");
+  await vi.waitFor(() => assert.deepEqual(client.verification().recovered, ["lianjia"]), {
+    timeout: 5000,
+  });
+  assert.deepEqual(client.verification().platforms, []);
+  assert.equal(db.search().metrics.total, 0);
+  assert.deepEqual(requests, [lianjia, lianjia + "BJ100.html"]);
+  assert.equal((await client.collect({})).matched, 1);
+  assert.deepEqual(client.verification().recovered, []);
+});
+
 test("a platform redirect can show verification without becoming a list or exposing its URL", async (t) => {
   const redirect = "https://account.lianjia.com/check/?private=example";
   const { client, pageAt, requests } = session(t, (route) =>
@@ -189,7 +218,7 @@ test("a detail challenge pauses just that platform and details never count as li
     ["needs_human", "ready"],
   );
   assert.equal(paused.listings?.length, 2);
-  await page.setContent(card);
+  await page.setContent("房屋信息 3900 元/月");
   assert.equal((await client.status()).tabs.at(-1)?.state, "ready");
   assert.equal((await client.collect({})).listings?.length, 3);
   await assert.rejects(client.open(detail), /列表网址/);

@@ -11,7 +11,7 @@ import { errors, type Locator, type Page } from "patchright";
 
 import type { PageReport } from "./commands.ts";
 
-export type PageAction = "open" | "login" | "status" | "collect";
+export type PageAction = "open" | "login" | "status" | "collect" | "recovery";
 
 export function handoff(
   platform: string,
@@ -48,7 +48,7 @@ export async function inspect(
 
   const snapshot = await page
     .evaluate(
-      ({ selectors, action: intent, expectedUrl, entry }) => {
+      ({ selectors, action: intent, expectedUrl, entry, kind }) => {
         // oxlint-disable-next-line unicorn/consistent-function-scoping -- Patchright serializes this callback into the page.
         function visible(node: HTMLElement) {
           if (!node.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
@@ -63,7 +63,7 @@ export async function inspect(
 
         if (location.href !== expectedUrl) return null;
         const verification =
-          /人机验证|安全验证|访问验证|滑动验证|请完成验证|安全校验|安全检测|captcha|security check/i;
+          /人机验证|安全验证|访问验证|滑动验证|请完成验证|安全校验|安全检测|校验浏览器环境|captcha|security check/i;
         const loginPrompt = /请先登录|登录后查看|扫码登录|短信登录|验证码登录|密码登录/;
         const prompts = Array.from(
           document.querySelectorAll<HTMLElement>(
@@ -97,6 +97,23 @@ export async function inspect(
           ).some(visible)
         )
           return "login";
+
+        if (intent === "recovery") {
+          if (document.readyState === "loading") return "waiting";
+          if (kind === "list") {
+            return Array.from(document.querySelectorAll<HTMLElement>(selectors.card)).some(
+              (card) => visible(card) && visibleText(card.querySelector(selectors.link)).trim(),
+            )
+              ? "ready"
+              : "waiting";
+          }
+          const text = visibleText(document.body);
+          return kind === "detail" &&
+            /元\s*\/\s*月/.test(text) &&
+            /房屋信息|租赁方式|起租日期|出租方式/.test(text)
+            ? "ready"
+            : "waiting";
+        }
 
         function isLogin(node: HTMLElement) {
           return !node.closest(selectors.card) && /^登\s*录$/.test(node.innerText.trim());
@@ -157,7 +174,8 @@ export async function inspect(
       },
       {
         selectors: site.selectors,
-        action: statusOnly ? "status" : action,
+        action: statusOnly && action !== "recovery" ? "status" : action,
+        kind: detail ? "detail" : read ? "list" : "other",
         expectedUrl: url.href,
         entry:
           action === "status" && read
@@ -179,10 +197,15 @@ export async function inspect(
   if (snapshot === "visible" || snapshot === "title") {
     const result = pause(
       snapshot === "visible"
-        ? "原窗口显示验证提示，请按页面指引处理后确认。"
-        : "页面标题出现验证提示，未看到验证控件。请检查原窗口，若已恢复请确认。",
+        ? "原窗口显示验证提示，请按页面指引处理。正在自动检测页面恢复状态。"
+        : "页面标题出现验证提示，未看到验证控件。正在自动检测页面恢复状态。",
     );
     result.report.verification = snapshot;
+    return result;
+  }
+  if (snapshot === "waiting") {
+    const result = pause("正在等待原窗口显示房源。");
+    result.report.verification = "waiting";
     return result;
   }
   if (snapshot === "restricted") return pause("原窗口提示访问受限，请暂停并检查原站。");

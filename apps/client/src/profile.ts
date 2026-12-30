@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -47,18 +47,31 @@ export function browserProfile(directory = dataDirectory(), headless = false) {
   return {
     details: detailChannel(root),
     verification: {
-      set(platform: string, pending: boolean) {
+      set(platform: string, state: "pending" | "recovered" | undefined) {
         const signal = signals.find(({ id }) => id === platform);
         if (!signal) return;
-        if (pending) writeFileSync(signal.path, "", { mode: 0o600, flag: "a" });
-        else rmSync(signal.path, { force: true });
+        try {
+          if (state) writeFileSync(signal.path, state, { mode: 0o600 });
+          else rmSync(signal.path, { force: true });
+        } catch {
+          console.error("无法共享验证提示，请在原窗口检查。");
+        }
       },
       external() {
-        const pending = signals.filter(({ path }) => existsSync(path)).map(({ id }) => id);
-        if (!pending.length) return [];
+        const pending: string[] = [];
+        const recovered: string[] = [];
+        for (const { id, path } of signals) {
+          if (!existsSync(path)) continue;
+          try {
+            (readFileSync(path, "utf8") === "recovered" ? recovered : pending).push(id);
+          } catch {
+            // The owner may remove the signal while we read it.
+          }
+        }
+        if (!pending.length && !recovered.length) return { platforms: pending, recovered };
         using lease = tryLock();
         // Ignore leftovers if the owner crashed.
-        return lease ? [] : pending;
+        return lease ? { platforms: [], recovered: [] } : { platforms: pending, recovered };
       },
     },
     status(): "idle" | "saved" | "external" {
