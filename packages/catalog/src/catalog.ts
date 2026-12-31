@@ -168,10 +168,10 @@ export class Catalog {
     return row ? preferences.assert(JSON.parse(String(row.data))) : null;
   }
 
-  setPreferences(value: Preferences | null, expected?: Preferences | null) {
+  setPreferences(value: Preferences | null, expected: Preferences | null) {
     this.#transaction("BEGIN IMMEDIATE", () => {
-      if (expected !== undefined && !isDeepStrictEqual(this.getPreferences(), expected))
-        throw new Error("其他窗口已修改偏好，请关闭后重新打开，核对后再保存。");
+      if (!isDeepStrictEqual(this.getPreferences(), expected))
+        throw new Error("其他窗口已修改偏好，请重新读取并核对后再保存。");
       if (value === null) {
         this.#db.exec("DELETE FROM preferences");
         return;

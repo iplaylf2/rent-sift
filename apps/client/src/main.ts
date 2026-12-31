@@ -12,6 +12,7 @@ import { RentalBrowser } from "./browser.ts";
 const handoff =
   "勿刷新或重试。验证时保留原页，仅用 browser_status 观察，房源恢复后继续已授权任务。登录或限流后等用户确认。";
 const empty = type({ "+": "reject" });
+const savedPreferences = preferencesSchema.or("null");
 const preferenceOption = type.boolean
   .describe("沿用偏好，本次参数优先。排除缺少指定条件的房源。")
   .default(true);
@@ -55,12 +56,16 @@ serveStdio(() => {
   server.registerTool(
     "set_preferences",
     {
-      description: "全量替换偏好，先读取并保留未改项。null 清空。勿存登录信息。",
-      inputSchema: type({ "+": "reject", preferences: preferencesSchema.or("null") }),
-      annotations: { openWorldHint: false, idempotentHint: true },
+      description: "先读取偏好，保留未改项后全量替换。冲突时重新核对。null 清空。勿存登录信息。",
+      inputSchema: type({
+        "+": "reject",
+        expected: savedPreferences.describe("get_preferences 返回的原偏好，首次设置传 null"),
+        preferences: savedPreferences,
+      }),
+      annotations: { openWorldHint: false },
     },
-    ({ preferences }) => {
-      writable().setPreferences(preferences);
+    ({ preferences, expected }) => {
+      writable().setPreferences(preferences, expected);
       return result({ preferences });
     },
   );

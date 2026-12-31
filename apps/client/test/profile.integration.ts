@@ -13,7 +13,7 @@ import { html } from "./session.ts";
 test("desktop and MCP can take turns using a login until it is cleared", async () => {
   using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-profile-"));
   using db = new Catalog(join(dir.path, "rentals.sqlite3"));
-  db.setPreferences({ filters: { city: "北京" } });
+  db.setPreferences({ filters: { city: "北京" } }, null);
   const url = "https://bj.lianjia.com/zufang/";
   const profile = browserProfile(dir.path, true);
   const other = browserProfile(dir.path, true);

@@ -197,7 +197,7 @@ test("capture offers the saved city and applies only the visible hard filters", 
     )
     .join("");
   const { client, requests, db } = session(t, (route) => route.fulfill(html(body)));
-  db.setPreferences(preferences);
+  db.setPreferences(preferences, null);
   await using app = await desktop(db, client);
   const { page, button } = app;
   await button("采集房源").click();
@@ -269,7 +269,7 @@ test("preference edits survive validation and detect concurrent changes", async 
   assert.equal(await dialog.getByRole("combobox", { name: "出租方式" }).inputValue(), "整租");
   assert.equal(await notes.inputValue(), "安静");
   assert.equal(await field("换乘上限").inputValue(), "0");
-  other.setPreferences({ ...saved, notes: "更新" });
+  other.setPreferences({ ...saved, notes: "更新" }, saved);
   const save = vi.spyOn(db, "setPreferences");
   await button("保存偏好").click();
   await page.getByText(/其他窗口已修改偏好/).waitFor();
@@ -298,7 +298,7 @@ test("capture updates login controls on focus", async (t) => {
     ),
   );
   const saved = { filters: { city: "北京" } };
-  db.setPreferences(saved);
+  db.setPreferences(saved, null);
   db.save([listing]);
   await using app = await desktop(db, client);
   const { button, page } = app;
@@ -344,7 +344,7 @@ test("a stale list link alone cannot trigger a second login", async (t) => {
   const { client, db, newPage, requests } = session(t, (route) =>
     route.fulfill(html('<a id="login-nav">登录</a>')),
   );
-  db.setPreferences({ filters: { city: "北京" } });
+  db.setPreferences({ filters: { city: "北京" } }, null);
   await using app = await desktop(db, client);
   const { button, page } = app;
   await button("采集房源").click();
@@ -397,7 +397,7 @@ test("share selected matches across pages and preview a file before importing it
     12345,
   );
   source.star(rows[0]!.url, true);
-  source.setPreferences({ filters: {}, notes: "私人备注" });
+  source.setPreferences({ filters: {}, notes: "私人备注" }, null);
   await using sender = await desktop(source);
   const { page, button } = sender;
   await page.getByLabel("搜索房源").fill("西湖");

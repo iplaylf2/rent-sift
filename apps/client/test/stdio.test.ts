@@ -103,7 +103,8 @@ test(
       publicTransit: [{ destination: "中央公园站", maxTransfers: 0 }],
       notes: "希望小区安静",
     };
-    await call("set_preferences", { preferences });
+    assert.equal((await call("set_preferences", { preferences })).isError, true);
+    await call("set_preferences", { preferences, expected: null });
     const local = (await call("analyze_rentals")).structuredContent;
     assert.deepEqual(local.filters, preferences.filters);
     assert.equal(local.metrics.total, 0);
@@ -125,10 +126,20 @@ test(
     const conflict = await call("collect_rentals", { minRent: 3000 });
     assert.match(conflict.content[0].text, /月租下限/);
     for (const filters of [{ city: " " }, { platform: "5i5j" }]) {
-      assert.equal((await call("set_preferences", { preferences: { filters } })).isError, true);
+      assert.equal(
+        (await call("set_preferences", { preferences: { filters }, expected: preferences }))
+          .isError,
+        true,
+      );
     }
     assert.deepEqual((await call("get_preferences")).structuredContent.preferences, preferences);
-    await call("set_preferences", { preferences: null });
+    const editedPreferences = { ...preferences, notes: "桌面端的新备注" };
+    db.setPreferences(editedPreferences, preferences);
+    const stale = await call("set_preferences", { preferences: null, expected: preferences });
+    assert.equal(stale.isError, true);
+    assert.match(stale.content[0].text, /其他窗口已修改/);
+    assert.deepEqual(db.getPreferences(), editedPreferences);
+    await call("set_preferences", { preferences: null, expected: editedPreferences });
     assert.equal(db.getPreferences(), null);
     const localPage = (await call("search_rentals", { order: "low" })).structuredContent;
     assert.equal(localPage.items.length, 1);

@@ -174,7 +174,7 @@ test("reports survive upgrades and repricing, link to current favorites and hono
   {
     using db = new Catalog(path);
     db.save([first, second], 10);
-    db.setPreferences({ filters: { city: "杭州" } });
+    db.setPreferences({ filters: { city: "杭州" } }, null);
     db.star(first.url, true);
   }
   {
