@@ -37,11 +37,13 @@ export function createDemo() {
     const bedrooms = shared ? null : rent >= 5000 ? 3 : rent >= 3800 ? 2 : 1;
     const layout = bedrooms === null ? "主卧" : `${bedrooms}室${bedrooms === 3 ? 2 : 1}厅`;
     const rentalType = shared ? "合租" : "整租";
+    const platform = platforms[(i + Math.floor(i / 4) + 1) % platforms.length];
+    if (!platform) throw new Error("示例房源缺少对应平台。");
     const item: Listing = {
       rentalType,
       bedrooms,
       city: "杭州",
-      platform: platforms[(i + Math.floor(i / 4) + 1) % platforms.length]!.id,
+      platform: platform.id,
       url: `https://hz.example.invalid/${i}`,
       title: `${rentalType} · ${names[i % names.length]} ${layout}`,
       details: `${areas[i % areas.length]} · ${shared ? 16 + (i % 6) : Math.round(rent / 65)}㎡ · ${i % 2 ? "南北" : "朝南"} · ${i % 3 ? "中楼层" : "高楼层"}`,

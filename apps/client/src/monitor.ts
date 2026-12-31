@@ -54,7 +54,7 @@ export class PageMonitor {
     if (platform) {
       this.#recovered.delete(platform);
       this.#signals.set(platform, "pending");
-      void page.bringToFront().catch(() => undefined);
+      page.bringToFront().catch(() => undefined);
     }
   }
 
@@ -122,7 +122,7 @@ export class PageMonitor {
       if ([401, 403, 429].includes(status)) this.#denied.add(page);
       else if (response.ok()) this.#denied.delete(page);
     });
-    void this.#monitor(context);
+    this.#monitor(context).catch(console.error);
   }
 
   async inspect(page: Page, site: Platform, action: PageAction): ReturnType<typeof inspect> {

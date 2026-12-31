@@ -2,12 +2,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { Catalog } from "@rent-sift/catalog";
+import { dispatcher } from "@rent-sift/desktop";
 import { TraversalError } from "arktype";
 import { isCustomIssue } from "arktype/schema";
 import { chromium } from "patchright";
 
 import { RentalBrowser } from "./browser.ts";
-import { dispatcher } from "./commands.ts";
 import { createDemo } from "./demo.ts";
 import { importListings } from "./sharing.ts";
 
@@ -15,6 +15,7 @@ const origin = "https://rent-sift.invalid";
 const assets = new Map<string, [string, string]>([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
+  ["/commands.js", ["commands.js", "text/javascript; charset=utf-8"]],
   ["/app.css", ["app.css", "text/css; charset=utf-8"]],
 ]);
 
@@ -112,10 +113,10 @@ export async function openDesktop(
     });
   });
   page.once("close", () => {
-    void context.close();
+    context.close().catch(console.error);
   });
   context.on("page", (extra) => {
-    if (extra !== page) void extra.close();
+    if (extra !== page) extra.close().catch(console.error);
   });
 
   await context.route("**/*", async (route) => {
@@ -142,9 +143,9 @@ export async function openDesktop(
       !request.headers()["content-type"]?.startsWith("application/json")
     )
       return route.abort();
+    let result: unknown;
     try {
-      const result = await run(request.postDataJSON());
-      return route.fulfill({ json: result });
+      result = await run(request.postDataJSON());
     } catch (error) {
       const message =
         error instanceof TraversalError
@@ -154,6 +155,7 @@ export async function openDesktop(
             : "操作失败。";
       return route.fulfill({ status: 400, json: { message } });
     }
+    return route.fulfill({ json: result });
   });
   try {
     await page.goto(origin);

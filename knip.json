@@ -9,5 +9,6 @@
     "apps/renderer": {
       "entry": ["index.html!"]
     }
-  }
+  },
+  "includeSubpathExports": true
 }

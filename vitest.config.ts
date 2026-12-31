@@ -14,13 +14,13 @@ export default defineConfig({
       {
         test: {
           name: "unit",
-          include: ["{apps,packages}/*/test/**/*.test.ts"],
+          include: ["{apps,packages}/*/test/**/*.test.{ts,tsx}"],
         },
       },
       {
         test: {
           name: "integration",
-          include: ["{apps,packages}/*/test/**/*.integration.ts"],
+          include: ["{apps,packages}/*/test/**/*.integration.{ts,tsx}"],
           pool: "forks",
           execArgv: existsSync(localEnv) ? [`--env-file=${localEnv}`] : [],
           testTimeout: 30000,

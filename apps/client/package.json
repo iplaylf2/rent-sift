@@ -2,12 +2,10 @@
   "name": "@rent-sift/client",
   "private": true,
   "type": "module",
-  "exports": {
-    "types": "./src/commands.ts"
-  },
   "dependencies": {
     "@modelcontextprotocol/server": "2.6.0",
     "@rent-sift/catalog": "workspace:*",
+    "@rent-sift/desktop": "workspace:*",
     "@rent-sift/platforms": "workspace:*",
     "@rent-sift/rentals": "workspace:*",
     "arktype": "3.0.11",

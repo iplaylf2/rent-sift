@@ -228,6 +228,9 @@ importers:
       '@rent-sift/catalog':
         specifier: workspace:*
         version: link:../../packages/catalog
+      '@rent-sift/desktop':
+        specifier: workspace:*
+        version: link:../../packages/desktop
       '@rent-sift/platforms':
         specifier: workspace:*
         version: link:../../packages/platforms
@@ -250,6 +253,9 @@ importers:
       '@lucide/solid':
         specifier: 1.97.0
         version: 1.97.0(solid-js@2.0.6)
+      '@rent-sift/desktop':
+        specifier: workspace:*
+        version: link:../../packages/desktop
       '@rent-sift/platforms':
         specifier: workspace:*
         version: link:../../packages/platforms
@@ -259,13 +265,13 @@ importers:
       '@solidjs/web':
         specifier: 2.0.6
         version: 2.0.6(solid-js@2.0.6)
+      arktype:
+        specifier: 3.0.11
+        version: 3.0.11
       solid-js:
         specifier: 2.0.6
         version: 2.0.6
     devDependencies:
-      '@rent-sift/client':
-        specifier: workspace:*
-        version: link:../client
       '@solidjs/vite-plugin':
         specifier: 3.0.1
         version: 3.0.1(@solidjs/web@2.0.6(solid-js@2.0.6))(solid-js@2.0.6)(vite@8.4.6(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1))
@@ -275,6 +281,21 @@ importers:
 
   packages/catalog:
     dependencies:
+      '@rent-sift/rentals':
+        specifier: workspace:*
+        version: link:../rentals
+      arktype:
+        specifier: 3.0.11
+        version: 3.0.11
+
+  packages/desktop:
+    dependencies:
+      '@rent-sift/catalog':
+        specifier: workspace:*
+        version: link:../catalog
+      '@rent-sift/platforms':
+        specifier: workspace:*
+        version: link:../platforms
       '@rent-sift/rentals':
         specifier: workspace:*
         version: link:../rentals

@@ -1,10 +1,10 @@
 import { Copy, Download, FileJson } from "@lucide/solid";
-import type { Desktop } from "@rent-sift/client";
+import type { Desktop } from "@rent-sift/desktop";
 import { savedDetail } from "@rent-sift/platforms";
 import { checkShareSize, shareFormat } from "@rent-sift/rentals/share";
 import { createSignal, For, onSettled, Show } from "solid-js";
 
-import { call, date, errorText, money, platformName, type Query } from "./client.ts";
+import { call, date, handleAction, money, platformName, type Query } from "./client.ts";
 import { Dialog } from "./Dialogs.tsx";
 
 type Snapshot = Desktop["exportListings"]["result"][number];
@@ -77,19 +77,16 @@ export function ExportListings(props: { query: Query; onClose: () => void }) {
     setStatus("");
     setError("");
   }
-  async function load() {
-    try {
+  onSettled(
+    handleAction(setError, async () => {
       const rows = await call("exportListings", props.query);
       setItems(rows);
-      if (rows.length === 1) select(new Set([rows[0]!.url]));
+      if (rows.length === 1) select(new Set(rows.map((item) => item.url)));
       if (!rows.length) setError("没有匹配的房源，请调整筛选条件。");
-    } catch (e) {
-      setError(errorText(e));
-    }
-  }
-  onSettled(() => void load());
+    }),
+  );
 
-  async function share(format: "text" | "json") {
+  const share = handleAction(setError, async (format: "text" | "json") => {
     const picked = items().filter((item) => selected().has(item.url));
     setError("");
     setStatus("");
@@ -105,17 +102,15 @@ export function ExportListings(props: { query: Query; onClose: () => void }) {
         if (name) setStatus(`已保存 ${picked.length} 套 · ${name}`);
       }
     } catch (e) {
-      setError(
-        e instanceof DOMException && e.name === "NotAllowedError"
-          ? format === "text"
-            ? "请允许写入剪贴板。"
-            : "请选择可写入的位置。"
-          : errorText(e),
-      );
+      if (e instanceof DOMException && e.name === "NotAllowedError")
+        throw new Error(format === "text" ? "请允许写入剪贴板。" : "请选择可写入的位置。", {
+          cause: e,
+        });
+      throw e;
     } finally {
       setBusy(false);
     }
-  }
+  });
 
   const all = () => selected().size === items().length;
   return (
@@ -161,11 +156,7 @@ export function ExportListings(props: { query: Query; onClose: () => void }) {
           </Show>
         </div>
         <div class="actions">
-          <button
-            type="button"
-            disabled={!selected().size || busy()}
-            onClick={() => void share("text")}
-          >
+          <button type="button" disabled={!selected().size || busy()} onClick={() => share("text")}>
             <Copy />
             复制文字
           </button>
@@ -173,7 +164,7 @@ export function ExportListings(props: { query: Query; onClose: () => void }) {
             type="button"
             class="primary"
             disabled={!selected().size || busy()}
-            onClick={() => void share("json")}
+            onClick={() => share("json")}
           >
             <Download />
             保存 JSON
@@ -203,7 +194,7 @@ export function ImportListings(props: { onClose: () => void; onImport: () => voi
   const [error, setError] = createSignal("");
   const [busy, setBusy] = createSignal(false);
 
-  async function submit(source: File | Preview) {
+  const submit = handleAction(setError, async (source: File | Preview) => {
     setError("");
     setBusy(true);
     try {
@@ -216,12 +207,10 @@ export function ImportListings(props: { onClose: () => void; onImport: () => voi
         setResult(await call("importListings", { text: source.text, preview: false }));
         props.onImport();
       }
-    } catch (e) {
-      setError(errorText(e));
     } finally {
       setBusy(false);
     }
-  }
+  });
 
   return (
     <Dialog title="导入房源" onClose={props.onClose}>
@@ -254,7 +243,7 @@ export function ImportListings(props: { onClose: () => void; onImport: () => voi
             onChange={(event) => {
               const file = event.currentTarget.files?.[0];
               event.currentTarget.value = "";
-              if (file) void submit(file);
+              if (file) submit(file);
             }}
           />
         </label>
@@ -273,7 +262,7 @@ export function ImportListings(props: { onClose: () => void; onImport: () => voi
                   type="button"
                   class="primary"
                   disabled={!info.added || busy()}
-                  onClick={() => void submit(info)}
+                  onClick={() => submit(info)}
                 >
                   确认导入
                 </button>

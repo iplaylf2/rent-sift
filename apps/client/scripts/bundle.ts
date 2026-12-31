@@ -16,6 +16,8 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { type } from "arktype";
+
 import { version } from "../src/version.ts";
 import { buildUI } from "./ui.ts";
 
@@ -66,21 +68,25 @@ writeFileSync(
   join(stage, "package.json"),
   JSON.stringify({ type: "module", private: true, version }),
 );
+const manifest = type({
+  name: "string",
+  type: "'module'",
+  exports: { "[string]": /^\.\/src\/(?:[\w-]+\/)*[\w-]+\.ts$/ },
+});
 for (const folder of readdirSync(join(compiled, "packages"))) {
-  const {
-    name: packageName,
-    type,
-    exports: entry,
-  } = JSON.parse(readFileSync(join("packages", folder, "package.json"), "utf8"));
-  const target = join(modules, packageName);
+  const pkg = manifest.assert(
+    JSON.parse(readFileSync(join("packages", folder, "package.json"), "utf8")),
+  );
+  assert.equal(pkg.name, `@rent-sift/${folder}`);
+  const target = join(modules, pkg.name);
   cpSync(join(compiled, "packages", folder, "src"), target, { recursive: true });
   const exports = Object.fromEntries(
-    Object.entries<string>(entry).map(([key, path]) => [
+    Object.entries(pkg.exports).map(([key, path]) => [
       key,
       path.replace("./src/", "./").replace(/\.ts$/, ".js"),
     ]),
   );
-  writeFileSync(join(target, "package.json"), JSON.stringify({ type, exports }));
+  writeFileSync(join(target, "package.json"), JSON.stringify({ type: pkg.type, exports }));
 }
 await buildUI(join(stage, "ui"));
 
@@ -134,9 +140,12 @@ execFileSync("tar", ["-xf", path, "-C", check.path]);
 const unpacked = join(check.path, name);
 const env = { ...process.env, RENT_SIFT_DATA_DIR: join(check.path, "data") };
 execFileSync(join(unpacked, node), [join(unpacked, "setup.js"), "--config-only"]);
-const config = JSON.parse(readFileSync(join(unpacked, "rent-sift.mcp.json"), "utf8"));
+const config = type({
+  mcpServers: { "rent-sift": { command: "string", args: "string[]" } },
+}).assert(JSON.parse(readFileSync(join(unpacked, "rent-sift.mcp.json"), "utf8")));
 const { command, args } = config.mcpServers["rent-sift"];
 assert.equal(command, realpathSync(join(unpacked, node)));
+assert.deepEqual(args, [realpathSync(join(unpacked, "main.js"))]);
 const response = execFileSync(command, args, {
   cwd: unpacked,
   env,
@@ -153,10 +162,12 @@ const response = execFileSync(command, args, {
   })}\n`,
   encoding: "utf8",
 });
-const { serverInfo } = JSON.parse(response).result;
-assert.equal(serverInfo.name, "rent-sift");
-assert.equal(serverInfo.version, version);
-for (const file of ["index.html", "app.js", "app.css", "licenses.md"])
+assert.partialDeepStrictEqual(JSON.parse(response), {
+  jsonrpc: "2.0",
+  id: 1,
+  result: { serverInfo: { name: "rent-sift", version } },
+});
+for (const file of ["index.html", "app.js", "commands.js", "app.css", "licenses.md"])
   assert.ok(existsSync(join(unpacked, "ui", file)));
 execFileSync(
   command,

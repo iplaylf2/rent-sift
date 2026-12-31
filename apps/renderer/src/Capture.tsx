@@ -7,12 +7,12 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from "@lucide/solid";
-import type { Desktop } from "@rent-sift/client";
+import type { Desktop } from "@rent-sift/desktop";
 import { type Platform, platforms } from "@rent-sift/platforms";
 import type { Preferences } from "@rent-sift/rentals";
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 
-import { call, criteria, errorText, platformName } from "./client.ts";
+import { call, criteria, errorText, handleAction, platformName } from "./client.ts";
 import { Dialog } from "./Dialogs.tsx";
 
 type Status = Desktop["browserStatus"]["result"];
@@ -22,39 +22,33 @@ export function VerificationNotice(props: { check?: () => void; tabs?: Tab[] | u
   const [notice, setNotice] = createSignal<Desktop["verification"]["result"]>();
   const [failure, setFailure] = createSignal("");
   const recovered = () => notice()?.recovered.map(platformName).join("、");
-  async function focus(platform: string) {
+  const focus = handleAction(setFailure, async (platform: string) => {
     setFailure("");
-    try {
-      await call("focusVerification", { platform });
-    } catch (e) {
-      setFailure(errorText(e));
-    }
-  }
+    await call("focusVerification", { platform });
+  });
   onSettled(() => {
     const title = document.title;
     let active = true;
     let timer: number;
-    async function read() {
-      const next = await call("verification", {}).catch(() => undefined);
+    const read = handleAction(setFailure, async () => {
+      const next = await call("verification", {});
       if (!active) return;
-      if (next) {
-        setNotice(next);
-        if (
-          props.tabs?.some((tab) => tab.verification && next.recovered.includes(tab.platform)) ||
-          (!next.external &&
-            next.platforms.some(
-              (id) => !props.tabs?.some((tab) => tab.platform === id && tab.verification),
-            ))
-        )
-          props.check?.();
-        if (!next.platforms.length) setFailure("");
-        document.title = next.platforms.length
-          ? `待检查 · ${next.platforms.map(platformName).join("、")} · Rent Sift`
-          : title;
-      }
+      setNotice(next);
+      if (
+        props.tabs?.some((tab) => tab.verification && next.recovered.includes(tab.platform)) ||
+        (!next.external &&
+          next.platforms.some(
+            (id) => !props.tabs?.some((tab) => tab.platform === id && tab.verification),
+          ))
+      )
+        props.check?.();
+      if (!next.platforms.length) setFailure("");
+      document.title = next.platforms.length
+        ? `待检查 · ${next.platforms.map(platformName).join("、")} · Rent Sift`
+        : title;
       timer = window.setTimeout(read, 2000);
-    }
-    void read();
+    });
+    read();
     return () => {
       active = false;
       clearTimeout(timer);
@@ -63,6 +57,9 @@ export function VerificationNotice(props: { check?: () => void; tabs?: Tab[] | u
   });
   return (
     <>
+      <Show when={failure() && !notice()?.platforms.length}>
+        <p role="alert">{failure()}</p>
+      </Show>
       <Show when={notice()?.platforms.length}>
         <section class="verification" role="alert">
           <ShieldAlert />
@@ -75,7 +72,7 @@ export function VerificationNotice(props: { check?: () => void; tabs?: Tab[] | u
               <button
                 type="button"
                 aria-label={`去验证（${platformName(platform)}）`}
-                onClick={() => void focus(platform)}
+                onClick={() => focus(platform)}
               >
                 去验证{(notice()?.platforms.length ?? 0) > 1 && `（${platformName(platform)}）`}{" "}
                 <ExternalLink />
@@ -184,7 +181,10 @@ function PlatformRow(props: {
           <button
             type="button"
             disabled={props.busy || !!props.pause || !target()}
-            onClick={() => props.open(target()!.href)}
+            onClick={() => {
+              const url = target();
+              if (url) props.open(url.href);
+            }}
           >
             打开列表
             <ArrowUpRight />
@@ -245,39 +245,38 @@ export function Capture(props: {
       setMessages([errorText(e)]);
     }
   }
-  function refresh() {
+  const fail = (message: string) => setMessages([message]);
+  const refresh = handleAction(fail, async () => {
     setConfirm(false);
     setMessages([]);
-    void update();
-  }
+    await update();
+  });
   onSettled(() => {
-    void update();
+    refresh();
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
   });
 
-  async function run(label: string, action: () => Promise<string[]>) {
+  const run = handleAction(fail, async (label: string, action: () => Promise<string[]>) => {
     setProgress(label);
     setConfirm(false);
     setMessages([]);
     setReportId(null);
     try {
       setMessages(await action());
-    } catch (e) {
-      setMessages([errorText(e)]);
     } finally {
       await update();
       setProgress("");
     }
-  }
+  });
   function confirmResume(platform: string) {
-    void run("正在解除暂停…", async () => {
+    run("正在解除暂停…", async () => {
       await call("confirmResume", { platform });
       return [`${platformName(platform)} · 已确认处理限流。`];
     });
   }
   function open(target: string, login = false) {
-    void run(login ? "正在打开登录窗口…" : "正在打开列表…", async () => {
+    run(login ? "正在打开登录窗口…" : "正在打开列表…", async () => {
       const result = await call("open", { url: target, login });
       return result.state === "ready" || result.state === "rate_limited" || result.verification
         ? []
@@ -285,7 +284,7 @@ export function Capture(props: {
     });
   }
   function focus(tab: Tab) {
-    void run("正在切换窗口…", async () => {
+    run("正在切换窗口…", async () => {
       await call("focus", { id: tab.id });
       return [];
     });
@@ -355,10 +354,17 @@ export function Capture(props: {
                   class="entry"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    open(e.currentTarget.querySelector("input")!.value);
+                    const url = new FormData(e.currentTarget).get("url");
+                    if (typeof url === "string") open(url);
                   }}
                 >
-                  <input type="url" aria-label="列表网址" required placeholder="粘贴租房列表网址" />
+                  <input
+                    name="url"
+                    type="url"
+                    aria-label="列表网址"
+                    required
+                    placeholder="粘贴租房列表网址"
+                  />
                   <button disabled={busy()} type="submit">
                     打开网址
                   </button>
@@ -429,11 +435,7 @@ export function Capture(props: {
         <Show when={status() && status()?.mode !== "external"}>
           <div class="actions">
             {status()?.mode === "active" ? (
-              <button
-                type="button"
-                disabled={busy()}
-                onClick={() => void run("正在结束浏览…", end)}
-              >
+              <button type="button" disabled={busy()} onClick={() => run("正在结束浏览…", end)}>
                 结束浏览
               </button>
             ) : status()?.mode === "saved" ? (
@@ -454,7 +456,7 @@ export function Capture(props: {
               type="button"
               class="primary"
               disabled={busy() || !lists()}
-              onClick={() => void run("正在保存房源…", collect)}
+              onClick={() => run("正在保存房源…", collect)}
             >
               保存当前房源
             </button>
@@ -469,7 +471,7 @@ export function Capture(props: {
                 type="button"
                 class="danger"
                 disabled={busy()}
-                onClick={() => void run("正在清除浏览器资料…", clear)}
+                onClick={() => run("正在清除浏览器资料…", clear)}
               >
                 确认清除全部登录资料
               </button>

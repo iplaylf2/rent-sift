@@ -1,5 +1,5 @@
 import { ChevronRight } from "@lucide/solid";
-import type { Desktop } from "@rent-sift/client";
+import type { Desktop } from "@rent-sift/desktop";
 import { Show } from "solid-js";
 
 import { money, type SavedListing } from "./client.ts";

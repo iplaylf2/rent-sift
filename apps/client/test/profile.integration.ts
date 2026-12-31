@@ -28,7 +28,9 @@ test("desktop and MCP can take turns using a login until it is cleared", async (
     const client = new RentalBrowser(() => db, { ...profile, launch: async () => context });
     assert.equal((await client.open(url)).state, "ready");
     assert.equal(context.pages().length, 1);
-    await context.pages()[0]!.evaluate(() => {
+    const [page] = context.pages();
+    assert.ok(page);
+    await page.evaluate(() => {
       document.cookie = "demo=yes; Max-Age=3600; Secure; Path=/";
       localStorage.setItem("user", "demo");
     });
@@ -40,7 +42,8 @@ test("desktop and MCP can take turns using a login until it is cleared", async (
 
   async function restored() {
     await using reopened = await launch();
-    const page = reopened.pages()[0]!;
+    const [page] = reopened.pages();
+    assert.ok(page);
     assert.equal(page.url(), "about:blank");
     await page.goto(url);
     return await page.evaluate(() => [document.cookie, localStorage.getItem("user")]);

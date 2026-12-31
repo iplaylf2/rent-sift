@@ -39,6 +39,7 @@ import {
   call,
   date,
   errorText,
+  handleAction,
   money,
   platformName,
   type Query,
@@ -91,7 +92,7 @@ function App() {
   };
   const report = createDeferred(() => call("search", search()));
   const reload = () => {
-    refresh(report).catch((reason) => setError(errorText(reason)));
+    refresh(report).catch((reason: unknown) => setError(errorText(reason)));
   };
   onSettled(() => {
     window.addEventListener("focus", reload);
@@ -106,26 +107,18 @@ function App() {
       return next;
     });
   }
-  async function demo(enabled: boolean) {
-    try {
-      await call("demo", { enabled });
-      reportSession = new ReportSession();
-      setError("");
-      setReports(undefined);
-      setQuery({});
-    } catch (e) {
-      setError(errorText(e));
-    }
-  }
-  async function star(item: SavedListing) {
-    try {
-      await call("star", { url: item.url, starred: !item.starred });
-      setError("");
-      reload();
-    } catch (e) {
-      setError(errorText(e));
-    }
-  }
+  const demo = handleAction(setError, async (enabled: boolean) => {
+    await call("demo", { enabled });
+    reportSession = new ReportSession();
+    setError("");
+    setReports(undefined);
+    setQuery({});
+  });
+  const star = handleAction(setError, async (item: SavedListing) => {
+    await call("star", { url: item.url, starred: !item.starred });
+    setError("");
+    reload();
+  });
   const mode = () => (query().starred ? "starred" : query().reduced ? "reduced" : "all");
   const add = () => setDialog("capture");
   const dismiss = () => setDialog(undefined);
@@ -181,7 +174,7 @@ function App() {
           </nav>
           <div class="tools">
             {report().demo ? (
-              <button type="button" class="demo" onClick={() => void demo(false)}>
+              <button type="button" class="demo" onClick={() => demo(false)}>
                 示例数据 · 退出
               </button>
             ) : (
@@ -239,7 +232,7 @@ function App() {
                   采集房源
                 </button>
                 {importButton()}
-                <button type="button" onClick={() => void demo(true)}>
+                <button type="button" onClick={() => demo(true)}>
                   浏览示例
                 </button>
                 <button type="button" class="icon" aria-label="刷新" onClick={reload}>
@@ -395,7 +388,7 @@ function App() {
                           </td>
                           <td>{date(item().lastSeen)}</td>
                           <td>
-                            <Favorite item={item()} star={(listing) => void star(listing)} />
+                            <Favorite item={item()} star={star} />
                           </td>
                         </tr>
                       )}
@@ -474,6 +467,8 @@ function App() {
   );
 }
 
+const root = document.getElementById("app");
+if (!root) throw new Error("找不到应用挂载点。");
 render(
   () => (
     <Errored
@@ -493,5 +488,5 @@ render(
       </Loading>
     </Errored>
   ),
-  document.getElementById("app")!,
+  root,
 );

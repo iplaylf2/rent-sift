@@ -11,10 +11,10 @@ import {
   Search,
   Trash2,
 } from "@lucide/solid";
-import type { Desktop } from "@rent-sift/client";
+import type { Desktop } from "@rent-sift/desktop";
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 
-import { buttonLabel, call, date, errorText, type SavedListing } from "./client.ts";
+import { buttonLabel, call, date, errorText, handleAction, type SavedListing } from "./client.ts";
 import { Dialog } from "./Dialogs.tsx";
 import { ReportReader, type Reading } from "./ReportReader.tsx";
 
@@ -71,7 +71,7 @@ export function Reports(props: {
   const report = () => archive()?.report;
   const latest = createMemo(() => history().find((entry) => entry.series === report()?.series));
   const deleteLabel = () => (latest()?.versions.length ? "删除此版本" : "删除报告");
-  const earlier = () => latest()?.id !== report()?.id;
+  const newer = () => (latest()?.id !== report()?.id ? latest() : undefined);
   const snapshots = createMemo(() => history().flatMap((entry) => [entry, ...entry.versions]));
   const ids = createMemo(() => new Map(snapshots().map((entry) => [entry.id, entry])));
   const byId = () => /^#\d+$/.test(query().trim());
@@ -108,9 +108,9 @@ export function Reports(props: {
     if (focus) button?.focus({ preventScroll: true });
     button?.scrollIntoView({ block: "nearest" });
   }
-  async function load(id?: number, activate = false, follow = false) {
+  function load(id?: number, activate = false, follow = false) {
     const token = ++request;
-    try {
+    async function read() {
       const result = await call("reports", id ? { id, follow } : {});
       if (token !== request) return;
       const first = !archive();
@@ -139,14 +139,16 @@ export function Reports(props: {
         if (switched || activate) revealCurrent();
         if (activate && (!list?.clientWidth || expanded())) article?.focus({ preventScroll: true });
       });
-    } catch (e) {
-      if (token === request) setError(errorText(e));
     }
+    read().catch((e: unknown) => {
+      if (token === request) setError(errorText(e));
+    });
   }
   function reload() {
-    void load(session.current, false, session.live);
+    load(session.current, false, session.live);
   }
-  function open(id: number) {
+  function open(id: number | undefined) {
+    if (id === undefined) return;
     setVersionsOpen(false);
     if (
       !filtered().some(
@@ -154,7 +156,7 @@ export function Reports(props: {
       )
     )
       filter("", "all");
-    void load(id, true);
+    load(id, true);
   }
   function back() {
     session.detail = false;
@@ -175,31 +177,23 @@ export function Reports(props: {
     props.refreshCatalog();
     reload();
   }
-  async function star(item: SavedListing) {
-    try {
-      await call("star", { url: item.url, starred: !item.starred });
-      changed();
-    } catch (e) {
-      setError(errorText(e));
-    }
-  }
-  async function remove(entry: Report) {
+  const star = handleAction(setError, async (item: SavedListing) => {
+    await call("star", { url: item.url, starred: !item.starred });
+    changed();
+  });
+  const remove = handleAction(setError, async (entry: Report) => {
     const remaining = filtered().filter((other) => other.id !== entry.id);
     const next =
-      (earlier() ? latest() : latest()?.versions[0]) ??
-      remaining[Math.max(0, index())] ??
-      remaining.at(-1);
+      newer() ?? latest()?.versions[0] ?? remaining[Math.max(0, index())] ?? remaining.at(-1);
     try {
       await call("deleteReport", { id: entry.id });
       session.positions.delete(entry.id);
-      setDeleting(undefined);
       if (!next || byId()) filter("", next?.kind ?? "all");
-      await load(next?.id);
-    } catch (e) {
-      setError(errorText(e));
+      load(next?.id);
+    } finally {
       setDeleting(undefined);
     }
-  }
+  });
   return (
     <div class="reports" data-detail={detail()} data-expanded={expanded()}>
       {error() && (
@@ -218,7 +212,7 @@ export function Reports(props: {
               <FileText />
               <h2>{history().length ? "该版本已移除" : "还没有找房报告"}</h2>
               {!history().length && <p>采集后可查看记录，也可让 Agent 发布找房分析。</p>}
-              <button type="button" onClick={() => void load()}>
+              <button type="button" onClick={() => load()}>
                 <RefreshCw />
                 {history().length ? "打开最新报告" : "刷新报告"}
               </button>
@@ -333,10 +327,12 @@ export function Reports(props: {
                   >
                     {expanded() ? <PanelLeftOpen /> : <PanelLeftClose />}
                   </button>
-                  <Show when={earlier()} fallback={<ReportLabel entry={current()} />}>
-                    <button type="button" class="subtle latest" onClick={() => open(latest()!.id)}>
-                      回到最新版
-                    </button>
+                  <Show when={newer()} fallback={<ReportLabel entry={current()} />}>
+                    {(entry) => (
+                      <button type="button" class="subtle latest" onClick={() => open(entry().id)}>
+                        回到最新版
+                      </button>
+                    )}
                   </Show>
                   <span class="report-number">#{current().id}</span>
                   <time>
@@ -368,7 +364,7 @@ export function Reports(props: {
                         class="icon"
                         {...buttonLabel("上一份报告")}
                         disabled={index() <= 0}
-                        onClick={() => open(filtered()[index() - 1]!.id)}
+                        onClick={() => open(filtered()[index() - 1]?.id)}
                       >
                         <ChevronLeft />
                       </button>
@@ -377,7 +373,7 @@ export function Reports(props: {
                         class="icon"
                         {...buttonLabel("下一份报告")}
                         disabled={index() < 0 || index() >= filtered().length - 1}
-                        onClick={() => open(filtered()[index() + 1]!.id)}
+                        onClick={() => open(filtered()[index() + 1]?.id)}
                       >
                         <ChevronRight />
                       </button>
@@ -401,7 +397,7 @@ export function Reports(props: {
                       open={open}
                       demo={props.demo}
                       refresh={changed}
-                      star={(item) => void star(item)}
+                      star={star}
                     />
                   )}
                 </Show>
@@ -445,7 +441,7 @@ export function Reports(props: {
               <button type="button" onClick={() => setDeleting(undefined)}>
                 取消
               </button>
-              <button type="button" class="danger" onClick={() => void remove(item)}>
+              <button type="button" class="danger" onClick={() => remove(item)}>
                 确认{deleteLabel()}
               </button>
             </div>

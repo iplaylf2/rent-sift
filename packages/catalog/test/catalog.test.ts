@@ -61,7 +61,7 @@ test("opening an incompatible catalog leaves it untouched", () => {
   using db = new DatabaseSync(path);
   db.exec("PRAGMA user_version = 2");
   assert.throws(() => new Catalog(path), /版本不匹配/);
-  assert.equal(db.prepare("PRAGMA user_version").get()!.user_version, 2);
+  assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 2);
 });
 
 test("filtered summaries exclude unknown rents from price statistics", () => {
@@ -196,7 +196,9 @@ test("reports survive upgrades and repricing, link to current favorites and hono
   };
   assert.throws(() => new Catalog(path, { readOnly: true }), /升级/);
   using db = new Catalog(path);
-  for (const extra of [analysis.candidates[0]!, { url: listing(3, 3000).url, reason: "未知" }]) {
+  const [duplicate] = analysis.candidates;
+  assert.ok(duplicate);
+  for (const extra of [duplicate, { url: listing(3, 3000).url, reason: "未知" }]) {
     assert.throws(
       () => db.publish({ ...analysis, candidates: [...analysis.candidates, extra] }),
       /重复|不在房源库/,
@@ -206,7 +208,8 @@ test("reports survive upgrades and repricing, link to current favorites and hono
   const id = db.publish(analysis);
   db.save([listing(1, 3000)], 20);
   using other = new Catalog(path);
-  const report = other.reports().report!;
+  const { report } = other.reports();
+  assert.ok(report);
   assert.equal(report.id, id);
   assert.deepEqual(
     report.items.map((i) => [i.listing.url, i.rent, i.listing.monthlyRent, i.listing.starred]),
@@ -285,16 +288,22 @@ test("a comparison preserves original charges and cleans up with the candidate",
   using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-terms-"));
   const path = join(dir.path, "catalog.sqlite3");
   const home = listing(1, 3200);
+  const terms = { monthlyFee: 100, brokerFee: 0, shortlist: true };
   const analysis = {
     title: "通勤备选",
     summary: "先看一套",
     caveat: "待核",
-    candidates: [{ url: home.url, reason: "近地铁" }],
+    candidates: [
+      {
+        url: home.url,
+        reason: "近地铁",
+        terms,
+      },
+    ],
   };
   using db = new Catalog(path);
   db.save([home]);
-  const terms = { monthlyFee: 100, brokerFee: 0, shortlist: true };
-  const id = db.publish({ ...analysis, candidates: [{ ...analysis.candidates[0]!, terms }] });
+  const id = db.publish(analysis);
   db.save([{ ...home, monthlyRent: 4000 }]);
   const item = db.reports(id).report?.items[0];
   assert.deepEqual(item?.terms, terms);
@@ -306,7 +315,7 @@ test("a comparison preserves original charges and cleans up with the candidate",
   );
   raw.exec("PRAGMA user_version=3");
   using upgraded = new Catalog(path);
-  assert.equal(raw.prepare("PRAGMA user_version").get()!.user_version, 4);
+  assert.equal(raw.prepare("PRAGMA user_version").get()?.user_version, 4);
   assert.equal(
     raw.prepare("SELECT json_type(data,'$.question') AS field FROM brief_terms").get()?.field,
     null,

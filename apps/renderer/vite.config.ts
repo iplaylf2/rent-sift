@@ -10,6 +10,12 @@ export default defineConfig({
     target: "esnext",
     modulePreload: false,
     license: { fileName: "licenses.md" },
-    rolldownOptions: { output: { entryFileNames: "app.js", assetFileNames: "app[extname]" } },
+    rolldownOptions: {
+      output: {
+        entryFileNames: "app.js",
+        chunkFileNames: "[name].js",
+        assetFileNames: "app[extname]",
+      },
+    },
   },
 });

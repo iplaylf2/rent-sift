@@ -114,7 +114,7 @@ export class Catalog {
   }
 
   #version() {
-    const version = this.#db.prepare("PRAGMA user_version").get()!.user_version;
+    const version = this.#db.prepare("PRAGMA user_version").get()?.user_version;
     if (version !== 0 && version !== 3 && version !== schemaVersion)
       throw new Error("房源库版本不匹配，请使用相应版本的 Rent Sift。");
     return version;
@@ -243,8 +243,9 @@ export class Catalog {
   #countNew(batch: ReadonlyMap<string, Listing>) {
     const existing = this.#db
       .prepare("SELECT count(*) AS n FROM json_each(?) WHERE value IN (SELECT url FROM listing)")
-      .get(JSON.stringify([...batch.keys()]))!;
-    return batch.size - Number(existing.n);
+      .get(JSON.stringify([...batch.keys()]));
+    if (typeof existing?.n !== "number") throw new Error("无法统计房源库中的重复房源。");
+    return batch.size - existing.n;
   }
 
   saveCapture(batch: ReadonlyMap<string, Listing>, stats: typeof capture.infer) {

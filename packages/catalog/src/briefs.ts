@@ -1,7 +1,7 @@
 import { filters, listing } from "@rent-sift/rentals";
 import { type } from "arktype";
 
-import type { savedListing } from "./report.ts";
+import { savedListing } from "./report.ts";
 
 const count = type("number.integer >= 0 & number.safe");
 const text = type(/\S/);
@@ -73,16 +73,15 @@ export const annotation = type({
   caution: "string | null",
 });
 
-export type Archive = {
-  history: (typeof heading.infer & { versions: (typeof heading.infer)[] })[];
-  report:
-    | (typeof heading.infer &
-        Omit<typeof content.infer, "capture"> & {
-          capture: typeof receipt.infer | null;
-          items: (typeof annotation.infer & {
-            listing: typeof savedListing.infer;
-            terms?: typeof terms.infer;
-          })[];
-        })
-    | null;
-};
+const item = annotation.merge({ listing: savedListing, "terms?": terms });
+export const archive = type({
+  history: heading.merge({ versions: heading.array() }).array(),
+  report: heading
+    .merge(content)
+    .merge({
+      capture: receipt.or("null"),
+      items: item.array(),
+    })
+    .or("null"),
+});
+export type Archive = typeof archive.infer;

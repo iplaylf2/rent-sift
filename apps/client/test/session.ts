@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { mkdtempDisposableSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,7 +34,11 @@ export function session(t: TestContext, respond: (route: Route) => Promise<void>
     dir[Symbol.dispose]();
   });
   const client = new RentalBrowser(() => db, { ...profile, launch });
-  const pageAt = (index = 0) => context!.pages()[index]!;
+  function pageAt(index = 0) {
+    const page = context?.pages()[index];
+    assert.ok(page, `Expected a browser tab at index ${index}`);
+    return page;
+  }
   const newPage = async () => (await launch()).newPage();
   return { client, requests, db, profile, newPage, pageAt };
 }

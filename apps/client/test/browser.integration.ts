@@ -106,7 +106,8 @@ test("a title alone prompts a check without asserting a visible challenge", asyn
   assert.equal((await client.status()).tabs[0]?.state, "ready");
   assert.deepEqual(client.verification().platforms, []);
   await page.setContent('<dialog open>验证码登录<input type="password"></dialog>');
-  const login = (await client.status()).tabs[0]!;
+  const login = (await client.status()).tabs[0];
+  assert.ok(login);
   assert.equal(login.state, "needs_human");
   assert.equal(login.verification, undefined);
   assert.match(login.message, /登录/);
@@ -283,7 +284,8 @@ test("a detail challenge pauses just that platform and details never count as li
   await client.open(woaiwojia);
   const page = await newPage();
   await page.goto(detail);
-  const pending = (await client.status()).tabs.at(-1)!;
+  const pending = (await client.status()).tabs.at(-1);
+  assert.ok(pending);
   assert.equal(pending.verification, "visible");
   assert.equal(pending.list, false);
   assert.equal((await client.open(lianjia)).state, "needs_human");
@@ -547,7 +549,8 @@ test("status reports visible account controls without navigation or private deta
   await page.setContent(card);
   assert.equal((await client.status()).tabs[0]?.account, undefined);
   await page.setContent(`${loginEntry}<dialog open>安全验证</dialog>`);
-  const prompt = (await client.status()).tabs[0]!;
+  const prompt = (await client.status()).tabs[0];
+  assert.ok(prompt);
   assert.equal(prompt.state, "needs_human");
   assert.equal(prompt.account, undefined);
   await client.focus(prompt.id);
@@ -574,7 +577,8 @@ test("collect deduplicates across tabs and returns saved details only on request
   assert.equal(repeat.listings?.length, 2);
   assert.equal(repeat.added, 0);
   assert.equal(repeat.saved, 2);
-  const receipt = db.reports(summary.reportId).report!.capture!;
+  const receipt = db.reports(summary.reportId).report?.capture;
+  assert.ok(receipt);
   assert.equal(receipt.duplicates, 1);
   assert.equal(receipt.added, 2);
   assert.equal(db.reports().report?.capture?.added, 0);

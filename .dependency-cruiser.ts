@@ -15,6 +15,12 @@ export default {
       to: { circular: true },
     },
     {
+      name: "browser-and-shared-code-do-not-import-node",
+      severity: "error",
+      from: { path: "^(apps/renderer|packages/(desktop|rentals|platforms))/src/" },
+      to: { dependencyTypes: ["core"], preCompilationOnly: false },
+    },
+    {
       name: "libraries-do-not-depend-on-apps",
       severity: "error",
       from: { path: "^packages/" },
@@ -27,10 +33,10 @@ export default {
       to: { path: "^packages/(?!rentals/)" },
     },
     {
-      name: "catalog-and-platforms-are-independent",
+      name: "catalog-and-platforms-use-only-rentals",
       severity: "error",
       from: { path: "^packages/(catalog|platforms)/src/" },
-      to: { path: "^packages/(catalog|platforms)/", pathNot: "^packages/$1/" },
+      to: { path: "^packages/", pathNot: ["^packages/$1/", "^packages/rentals/"] },
     },
     {
       name: "local-imports-stay-in-workspace",

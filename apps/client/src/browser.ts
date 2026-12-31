@@ -1,4 +1,5 @@
 import type { Catalog } from "@rent-sift/catalog";
+import type { BrowserStatus, PageReport } from "@rent-sift/desktop";
 import {
   matchesLoginHome,
   type Platform,
@@ -13,7 +14,6 @@ import { type Filters, type Listing, listingsByUrl, matches } from "@rent-sift/r
 import type { BrowserContext, Page } from "patchright";
 
 import { PlatformAccess } from "./access.ts";
-import type { BrowserStatus, PageReport } from "./commands.ts";
 import { PageMonitor } from "./monitor.ts";
 import { handoff, waitForVisible } from "./page.ts";
 import { browserProfile } from "./profile.ts";
@@ -122,7 +122,7 @@ export class RentalBrowser {
 
     this.#opening = true;
     try {
-      this.#context ??= this.#start().catch((error) => {
+      this.#context ??= this.#start().catch((error: unknown) => {
         this.#context = undefined;
         throw error;
       });

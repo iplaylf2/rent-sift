@@ -28,7 +28,7 @@ export function browserChannel(root: string) {
           res.writeHead(400).end();
           return;
         }
-        void handle(action).then(
+        handle(action).then(
           () => res.writeHead(204).end(),
           (error: unknown) =>
             res.writeHead(409).end(error instanceof Error ? error.message : "请检查原窗口。"),

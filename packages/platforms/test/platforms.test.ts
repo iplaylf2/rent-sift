@@ -17,8 +17,10 @@ test("platform examples resolve to distinct registered platforms", () => {
 test("city codes are platform-specific and unknown hosts stay distinct", () => {
   const a = new URL("https://sz.5i5j.com/zufang/");
   const b = new URL("https://sz.lianjia.com/zufang/");
-  const woaiwojia = platformFor(a)!;
-  const lianjia = platformFor(b)!;
+  const woaiwojia = platformFor(a);
+  const lianjia = platformFor(b);
+  assert.ok(woaiwojia);
+  assert.ok(lianjia);
   assert.equal(woaiwojia.city(a), "苏州");
   assert.equal(lianjia.city(b), "深圳");
   assert.equal(woaiwojia.listUrl("深圳"), undefined);
@@ -48,7 +50,10 @@ test("only rental lists on a supported city host can be opened", () => {
 
 test("subway lists accept regular rental details and keep non-monthly prices unknown", () => {
   const page = new URL("https://bj.lianjia.com/ditiezufang/li123/pg2/");
-  const read = listingReader(platformFor(page)!, page)!;
+  const site = platformFor(page);
+  assert.ok(site);
+  const read = listingReader(site, page);
+  assert.ok(read);
   const card = {
     title: "  整租  两居 ",
     href: "/zufang/BJ100.html?ref=ad#map",

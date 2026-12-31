@@ -2,7 +2,7 @@ import { ArrowUpRight, Check, Copy, Heart, LoaderCircle, Trash2, X } from "@luci
 import { savedDetail } from "@rent-sift/platforms";
 import { createMemo, createSignal, For, Loading, onSettled, Show, type Element } from "solid-js";
 
-import { call, date, errorText, money, platformName, type SavedListing } from "./client.ts";
+import { call, date, handleAction, money, platformName, type SavedListing } from "./client.ts";
 import { Change } from "./Overview.tsx";
 
 export function Dialog(props: {
@@ -35,17 +35,16 @@ export function Dialog(props: {
 
 function CopySource(props: { url: string; error: (message: string) => void }) {
   const [copied, setCopied] = createSignal(false);
-  async function copy() {
-    try {
+  const copy = handleAction(
+    () => props.error(`无法自动复制，请手动复制 ${props.url}`),
+    async () => {
       await navigator.clipboard.writeText(props.url);
       props.error("");
       setCopied(true);
-    } catch {
-      props.error(`无法自动复制，请手动复制 ${props.url}`);
-    }
-  }
+    },
+  );
   return (
-    <button type="button" class="primary" onClick={() => void copy()}>
+    <button type="button" class="primary" onClick={copy}>
       {copied() ? <Check /> : <Copy />}
       {copied() ? "已复制" : "复制原始链接"}
     </button>
@@ -77,20 +76,21 @@ export function ListingSource(props: {
   const name = () => platformName(props.item.platform);
   const supported = () =>
     !props.demo && savedDetail(props.item.url)?.site.id === props.item.platform;
-  async function open(event: MouseEvent) {
-    if (event.button > 1) return;
-    event.preventDefault();
-    if (pending()) return;
-    setPending(true);
-    try {
-      await call("openListing", { url: props.item.url });
-      props.onError?.("");
-    } catch (e) {
-      (props.onError ?? setError)(errorText(e));
-    } finally {
-      setPending(false);
-    }
-  }
+  const open = handleAction(
+    (message) => (props.onError ?? setError)(message),
+    async (event: MouseEvent) => {
+      if (event.button > 1) return;
+      event.preventDefault();
+      if (pending()) return;
+      setPending(true);
+      try {
+        await call("openListing", { url: props.item.url });
+        props.onError?.("");
+      } finally {
+        setPending(false);
+      }
+    },
+  );
   return (
     <Show
       when={supported()}
@@ -109,8 +109,8 @@ export function ListingSource(props: {
         title={`在平台浏览器中打开${name()}原页`}
         aria-label={`${name()}原页，在平台浏览器中打开${props.item.title}`}
         aria-busy={pending() ? "true" : undefined}
-        onClick={(event) => void open(event)}
-        onAuxClick={(event) => void open(event)}
+        onClick={open}
+        onAuxClick={open}
       >
         <i class="dot" />
         {name()}原页
@@ -140,19 +140,15 @@ export function Details(props: {
   const [error, setError] = createSignal("");
   const history = createMemo(() => call("history", { url: props.item.url }));
 
-  async function remove() {
+  const remove = handleAction(setError, async () => {
     if (!confirm()) {
       setConfirm(true);
       return;
     }
-    try {
-      await call("remove", { url: props.item.url });
-      props.refresh();
-      props.onClose();
-    } catch (e) {
-      setError(errorText(e));
-    }
-  }
+    await call("remove", { url: props.item.url });
+    props.refresh();
+    props.onClose();
+  });
 
   return (
     <Dialog title="房源详情" onClose={props.onClose} lightDismiss={!!props.analysis}>
@@ -192,7 +188,7 @@ export function Details(props: {
       </div>
       {error() && <p role="alert">{error()}</p>}
       <div class="actions">
-        <button type="button" class="danger" onClick={() => void remove()}>
+        <button type="button" class="danger" onClick={remove}>
           <Trash2 />
           {confirm() ? "确认删除房源和租金记录" : "移出房源库"}
         </button>

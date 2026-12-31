@@ -7,7 +7,19 @@ import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 
 import { Catalog } from "@rent-sift/catalog";
+import { type } from "arktype";
 import { test } from "vitest";
+
+const reply = type({ jsonrpc: "'2.0'", id: "number", result: "unknown", "error?": "never" });
+const registry = type({ tools: type({ name: "string", inputSchema: "object" }).array() });
+const success = type({ "isError?": "false", structuredContent: "object" });
+const failure = type({ isError: "true", content: [{ type: "'text'", text: "string" }] });
+const analysis = type({
+  metrics: { total: "number", median: "number | null" },
+  filters: "object",
+  cities: "string[]",
+});
+const publication = type({ count: "number", reportId: "number" });
 
 test(
   "MCP exposes the registry and validates requests before launching Chromium",
@@ -32,9 +44,8 @@ test(
       child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: ++requestId, method, params })}\n`);
       const line = await lines.next();
       assert.ok(!line.done);
-      const response = JSON.parse(line.value);
+      const response = reply.assert(JSON.parse(line.value));
       assert.equal(response.id, requestId);
-      assert.equal(response.error, undefined);
       return response.result;
     }
 
@@ -44,47 +55,56 @@ test(
       clientInfo: { name: "rent-sift-test", version: "1.0.0" },
     });
     child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
-    const { tools } = await request("tools/list", {});
+    const { tools } = registry.assert(await request("tools/list", {}));
     function schema(name: string) {
-      return tools.find((tool: { name: string }) => tool.name === name).inputSchema;
+      const tool = tools.find((entry) => entry.name === name);
+      assert.ok(tool, name);
+      return tool.inputSchema;
     }
-    const collect = schema("collect_rentals");
-    assert.equal(collect.additionalProperties, false);
-    assert.equal(collect.properties.save.default, true);
-    assert.equal(collect.properties.includeListings.default, false);
-    assert.equal(collect.properties.usePreferences.default, true);
-    const open = schema("open_rentals");
-    assert.equal(open.properties.login.default, false);
+    assert.partialDeepStrictEqual(schema("collect_rentals"), {
+      additionalProperties: false,
+      properties: {
+        save: { default: true },
+        includeListings: { default: false },
+        usePreferences: { default: true },
+      },
+    });
+    assert.partialDeepStrictEqual(schema("open_rentals"), {
+      properties: { login: { default: false } },
+    });
+
     const call = (name: string, args = {}) => request("tools/call", { name, arguments: args });
-    assert.equal((await call("browser_status")).structuredContent.mode, "idle");
-    const sites = (await call("list_platforms")).structuredContent;
-    assert.equal(sites.city, null);
-    assert.ok(sites.platforms.some((site: { example?: string }) => site.example));
-    assert.equal(
-      (await call("open_rentals", { url: "https://example.org/zufang/" })).isError,
-      true,
-    );
-    const invalid = await call("collect_rentals", { maxRent: -1 });
-    assert.match(invalid.content[0].text, /maxRent/);
-    for (const query of [{ minRent: 5000, maxRent: 4000 }, { bedrooms: 1.5 }, { extra: true }]) {
-      assert.equal((await call("analyze_rentals", query)).isError, true);
+    async function output(name: string, args = {}) {
+      return success.assert(await call(name, args)).structuredContent;
     }
-    const unopened = await call("collect_rentals");
-    assert.match(unopened.content[0].text, /请先打开/);
-    assert.equal((await call("analyze_rentals")).structuredContent.metrics.total, 0);
-    assert.equal((await call("get_preferences")).structuredContent.preferences, null);
+    async function rejected(name: string, args = {}) {
+      return failure.assert(await call(name, args)).content[0].text;
+    }
+    const analyze = async (args = {}) => analysis.assert(await output("analyze_rentals", args));
+    assert.partialDeepStrictEqual(await output("browser_status"), { mode: "idle" });
+    const sites = type({ city: "null", platforms: type({ "example?": "string" }).array() }).assert(
+      await output("list_platforms"),
+    );
+    assert.ok(sites.platforms.some((site) => site.example));
+    await rejected("open_rentals", { url: "https://example.org/zufang/" });
+    assert.match(await rejected("collect_rentals", { maxRent: -1 }), /maxRent/);
+    for (const query of [{ minRent: 5000, maxRent: 4000 }, { bedrooms: 1.5 }, { extra: true }]) {
+      await rejected("analyze_rentals", query);
+    }
+    assert.match(await rejected("collect_rentals"), /请先打开/);
+    assert.equal((await analyze()).metrics.total, 0);
+    assert.partialDeepStrictEqual(await output("get_preferences"), { preferences: null });
     assert.equal(existsSync(path), false);
     using db = new Catalog(path);
     db.pause("lianjia", Date.now() - 1);
-    const paused = (await call("browser_status")).structuredContent;
-    assert.equal(paused.pauses[0].platform, "lianjia");
-    assert.equal(paused.pauses[0].retryAfterSeconds, 0);
-    assert.equal((await call("confirm_resume", { platform: "unknown" })).isError, true);
-    assert.equal(
-      (await call("confirm_resume", { platform: "lianjia" })).structuredContent.resumed,
-      true,
-    );
-    assert.deepEqual((await call("browser_status")).structuredContent, {
+    assert.partialDeepStrictEqual(await output("browser_status"), {
+      pauses: [{ platform: "lianjia", retryAfterSeconds: 0 }],
+    });
+    await rejected("confirm_resume", { platform: "unknown" });
+    assert.partialDeepStrictEqual(await output("confirm_resume", { platform: "lianjia" }), {
+      resumed: true,
+    });
+    assert.deepEqual(await output("browser_status"), {
       mode: "idle",
       tabs: [],
       pauses: [],
@@ -104,87 +124,76 @@ test(
     using writer = new DatabaseSync(path);
     writer.exec("BEGIN IMMEDIATE; UPDATE listing SET monthlyRent = 2800");
     const summary = await call("analyze_rentals", { city: "杭州" });
-    assert.equal(summary.structuredContent.metrics.median, 3100);
+    assert.partialDeepStrictEqual(summary, { structuredContent: { metrics: { median: 3100 } } });
     assert.ok(!JSON.stringify(summary).includes("仅限本地查看"));
     assert.ok(!JSON.stringify(summary).includes("/zufang/101.html"));
     writer.exec("COMMIT");
-    assert.equal((await call("analyze_rentals")).structuredContent.metrics.median, 2800);
-    const other = await call("analyze_rentals", { city: "北京" });
-    assert.equal(other.structuredContent.metrics.total, 0);
-    assert.deepEqual(other.structuredContent.cities, []);
+    assert.equal((await analyze()).metrics.median, 2800);
+    const other = await analyze({ city: "北京" });
+    assert.equal(other.metrics.total, 0);
+    assert.deepEqual(other.cities, []);
     const preferences = {
       filters: { city: "杭州", maxRent: 2700 },
       publicTransit: [{ destination: "中央公园站", maxTransfers: 0 }],
       notes: "希望小区安静",
     };
-    assert.equal((await call("set_preferences", { preferences })).isError, true);
-    await call("set_preferences", { preferences, expected: null });
-    const local = (await call("analyze_rentals")).structuredContent;
+    await rejected("set_preferences", { preferences });
+    await output("set_preferences", { preferences, expected: null });
+    const local = await analyze();
     assert.deepEqual(local.filters, preferences.filters);
     assert.equal(local.metrics.total, 0);
     assert.ok(!JSON.stringify(local).includes("中央公园站"));
-    const urls = (await call("list_platforms")).structuredContent;
-    assert.equal(urls.city, "杭州");
-    assert.equal(
-      urls.platforms.find((site: { id: string }) => site.id === "lianjia").url,
-      "https://hz.lianjia.com/zufang/",
-    );
-    assert.equal(
-      (await call("analyze_rentals", { maxRent: 2900 })).structuredContent.metrics.total,
-      1,
-    );
-    assert.equal(
-      (await call("analyze_rentals", { usePreferences: false })).structuredContent.metrics.total,
-      1,
-    );
-    const conflict = await call("collect_rentals", { minRent: 3000 });
-    assert.match(conflict.content[0].text, /月租下限/);
+    assert.partialDeepStrictEqual(await output("list_platforms"), {
+      city: "杭州",
+      platforms: [{ id: "lianjia", url: "https://hz.lianjia.com/zufang/" }],
+    });
+    assert.equal((await analyze({ maxRent: 2900 })).metrics.total, 1);
+    assert.equal((await analyze({ usePreferences: false })).metrics.total, 1);
+    assert.match(await rejected("collect_rentals", { minRent: 3000 }), /月租下限/);
     for (const filters of [{ city: " " }, { platform: "5i5j" }]) {
-      assert.equal(
-        (await call("set_preferences", { preferences: { filters }, expected: preferences }))
-          .isError,
-        true,
-      );
+      await rejected("set_preferences", { preferences: { filters }, expected: preferences });
     }
-    assert.deepEqual((await call("get_preferences")).structuredContent.preferences, preferences);
+    assert.deepEqual(await output("get_preferences"), { preferences });
     const editedPreferences = { ...preferences, notes: "桌面端的新备注" };
     db.setPreferences(editedPreferences, preferences);
-    const stale = await call("set_preferences", { preferences: null, expected: preferences });
-    assert.equal(stale.isError, true);
-    assert.match(stale.content[0].text, /其他窗口已修改/);
+    const stale = await rejected("set_preferences", { preferences: null, expected: preferences });
+    assert.match(stale, /其他窗口已修改/);
     assert.deepEqual(db.getPreferences(), editedPreferences);
-    await call("set_preferences", { preferences: null, expected: editedPreferences });
+    await output("set_preferences", { preferences: null, expected: editedPreferences });
     assert.equal(db.getPreferences(), null);
-    const localPage = (await call("search_rentals", { order: "low" })).structuredContent;
-    assert.equal(localPage.items.length, 1);
-    const candidate = schema("publish_report").properties.candidates.items;
+    const {
+      items: [item],
+    } = type({ items: [{ url: "string" }] }).assert(
+      await output("search_rentals", { order: "low" }),
+    );
+    const {
+      properties: {
+        candidates: { items: candidate },
+      },
+    } = type({
+      properties: { candidates: { items: { required: "string[]" } } },
+    }).assert(schema("publish_report"));
     assert.deepEqual(candidate.required.toSorted(), ["reason", "url"]);
-    const entry = { url: localPage.items[0].url, reason: "预算内" };
+    const entry = { url: item.url, reason: "预算内" };
     const report = {
       title: "西湖找房",
       summary: "一套可选",
       caveat: "仅列表",
       candidates: [entry],
     };
-    const sent = (await call("publish_report", report)).structuredContent;
+    const sent = publication.assert(await output("publish_report", report));
     assert.equal(sent.count, 1);
     const saved = db.reports(sent.reportId).report?.items[0];
     assert.equal(saved?.reason, entry.reason);
     assert.equal(saved?.caution, null);
-    assert.equal(
-      (await call("publish_report", { ...report, candidates: [{ ...entry, caution: " " }] }))
-        .isError,
-      true,
-    );
-    assert.equal(
-      (await call("search_rentals", { reportId: sent.reportId })).structuredContent.total,
-      1,
-    );
-    assert.equal(
-      (await call("search_rentals", { reportId: sent.reportId + 1 })).structuredContent.total,
-      0,
-    );
-    assert.equal((await call("search_rentals", { page: 0 })).isError, true);
+    await rejected("publish_report", { ...report, candidates: [{ ...entry, caution: " " }] });
+    assert.partialDeepStrictEqual(await output("search_rentals", { reportId: sent.reportId }), {
+      total: 1,
+    });
+    assert.partialDeepStrictEqual(await output("search_rentals", { reportId: sent.reportId + 1 }), {
+      total: 0,
+    });
+    await rejected("search_rentals", { page: 0 });
     const segment = { station: "起点站", destination: "终点站", rideMinutes: 17 };
     for (const terms of [
       { station: "起点站", rideMinutes: 17 },
@@ -192,20 +201,24 @@ test(
       { station: "起点站", route: "直达" },
       { meters: 250 },
     ]) {
-      const result = await call("publish_report", { ...report, candidates: [{ ...entry, terms }] });
-      assert.equal(result.isError, true);
-      assert.match(result.content[0].text, /上车站/);
+      const result = await rejected("publish_report", {
+        ...report,
+        candidates: [{ ...entry, terms }],
+      });
+      assert.match(result, /上车站/);
     }
     assert.equal(db.reports().report?.id, sent.reportId);
-    const revision = await call("publish_report", {
-      ...report,
-      target: sent.reportId,
-      candidates: [{ ...entry, terms: segment }],
-    });
-    const updated = db.reports(revision.structuredContent.reportId).report;
+    const revision = publication.assert(
+      await output("publish_report", {
+        ...report,
+        target: sent.reportId,
+        candidates: [{ ...entry, terms: segment }],
+      }),
+    );
+    const updated = db.reports(revision.reportId).report;
     assert.deepEqual(updated?.items[0]?.terms, segment);
     assert.equal(updated?.series, sent.reportId);
-    await call("publish_report", { ...report, target: "new" });
+    await output("publish_report", { ...report, target: "new" });
     assert.equal(db.reports().history.length, 2);
     child.stdin.end();
   },

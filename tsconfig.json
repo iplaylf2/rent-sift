@@ -14,7 +14,8 @@
     "noImplicitOverride": true,
     "noFallthroughCasesInSwitch": true,
     "noUnusedLocals": true,
-    "noUnusedParameters": true
+    "noUnusedParameters": true,
+    "allowUnreachableCode": false
   },
   "include": ["vitest.config.ts", ".dependency-cruiser.ts", "apps/*/vite.config.ts"]
 }

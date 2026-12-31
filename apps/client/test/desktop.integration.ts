@@ -391,12 +391,15 @@ test("share selected matches across pages and preview a file before importing it
     title: `西湖 ${i + 1} 号`,
     url: `https://hz.lianjia.com/zufang/HZ${100 + i}.html`,
   }));
-  source.save([{ ...rows[0]!, monthlyRent: 3500 }], 100);
+  const first = rows[0];
+  const last = rows[20];
+  assert.ok(first && last);
+  source.save([{ ...first, monthlyRent: 3500 }], 100);
   source.save(
     [...rows, { ...listing, title: "其他", url: "https://hz.lianjia.com/zufang/HZ888.html" }],
     12345,
   );
-  source.star(rows[0]!.url, true);
+  source.star(first.url, true);
   source.setPreferences({ filters: {}, notes: "私人备注" }, null);
   await using sender = await desktop(source);
   const { page, button } = sender;
@@ -430,7 +433,7 @@ test("share selected matches across pages and preview a file before importing it
   await button("复制文字").click();
   await page.getByText(/已复制 2 套/).waitFor();
   const copied = await page.evaluate(() => document.body.dataset.copied);
-  assert.ok(copied && copied.includes(rows[0]!.url) && copied.includes(rows[20]!.url));
+  assert.ok(copied && copied.includes(first.url) && copied.includes(last.url));
   assert.doesNotMatch(copied, /私人备注|西湖 2 号/);
   await button("保存 JSON").click();
   await page.getByRole("status").filter({ hasText: "share.json" }).waitFor();

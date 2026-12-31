@@ -1,6 +1,10 @@
-import type { Desktop } from "@rent-sift/client";
+import type { Desktop } from "@rent-sift/desktop";
 import { platforms } from "@rent-sift/platforms";
 import type { Filters } from "@rent-sift/rentals";
+import { configure } from "arktype/config";
+
+// The desktop CSP prohibits code generation. Configure ArkType before loading the schemas.
+configure({ jitless: true });
 
 export type Query = Desktop["search"]["params"];
 export type Report = Desktop["search"]["result"];
@@ -19,6 +23,15 @@ export const date = (n: number) =>
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : "操作失败");
 export const buttonLabel = (title: string) => ({ title, "aria-label": title });
 
+export function handleAction<Args extends unknown[]>(
+  showError: (message: string) => void,
+  run: (...args: Args) => Promise<void>,
+) {
+  return (...args: Args) => {
+    run(...args).catch((error: unknown) => showError(errorText(error)));
+  };
+}
+
 export async function call<K extends keyof Desktop>(
   action: K,
   params: Desktop[K]["params"],
@@ -28,9 +41,20 @@ export async function call<K extends keyof Desktop>(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action, params }),
   });
-  const data = await response.json();
-  if (!response.ok) throw Error(data.message);
-  return data;
+  const data: unknown = await response.json().catch(() => {
+    throw new Error("无法读取桌面端响应。");
+  });
+  if (!response.ok) {
+    if (data && typeof data === "object" && "message" in data && typeof data.message === "string")
+      throw new Error(data.message);
+    throw new Error("桌面端请求失败。");
+  }
+  const { responses } = await import("@rent-sift/desktop");
+  try {
+    return responses[action].assert(data);
+  } catch (cause) {
+    throw new Error("桌面端返回的数据格式有误。", { cause });
+  }
 }
 
 export function criteria({ city, minRent, maxRent, keyword, rentalType, bedrooms }: Filters) {

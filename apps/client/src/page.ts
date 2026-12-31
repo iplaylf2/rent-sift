@@ -1,3 +1,4 @@
+import type { PageReport } from "@rent-sift/desktop";
 import {
   matchesLoginHome,
   type Platform,
@@ -8,8 +9,6 @@ import {
 import { listingReader } from "@rent-sift/platforms/listings";
 import type { Listing } from "@rent-sift/rentals";
 import { errors, type Locator, type Page } from "patchright";
-
-import type { PageReport } from "./commands.ts";
 
 export type PageAction = "open" | "login" | "status" | "collect";
 
@@ -237,7 +236,8 @@ export async function inspect(
     if (snapshot !== "ready") report.account = snapshot;
     return { report, listings: [] };
   }
-  const listings = snapshot.map(read!).filter((item) => item !== undefined);
+  if (!read) return pause();
+  const listings = snapshot.map(read).filter((item) => item !== undefined);
   const report: PageReport = listings.length
     ? { platform, state: "ready", message: "已读取" }
     : { platform, state: "unrecognized", message: "未识别到房源，请检查列表。" };

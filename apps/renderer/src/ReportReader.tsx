@@ -1,5 +1,5 @@
 import { ArrowUpDown, ArrowUpToLine, ChevronLeft, ChevronRight, Info, Search } from "@lucide/solid";
-import type { Desktop } from "@rent-sift/client";
+import type { Desktop } from "@rent-sift/desktop";
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 
 import { buttonLabel, criteria, date, money, platformName, type SavedListing } from "./client.ts";

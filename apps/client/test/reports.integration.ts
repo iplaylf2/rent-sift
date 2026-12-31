@@ -23,8 +23,11 @@ test("a saved collection opens its report and a later analysis can be read and a
   await button("查看本次报告").click();
   await page.getByText("重复 1", { exact: true }).waitFor();
   await page.getByText(/新增 1 套/).waitFor();
-  const id = db.reports().report!.id;
-  const item = db.search({ reportId: id }).items[0]!;
+  const { report } = db.reports();
+  assert.ok(report);
+  const { id } = report;
+  const [item] = db.search({ reportId: id }).items;
+  assert.ok(item);
   const title = "中心站沿线";
   const analysisId = db.publish({
     title,
@@ -118,7 +121,7 @@ test("opening a report source reuses the signed-in session and preserves the rep
   await link.press("Enter");
   await page.locator("a.source-link[aria-busy]").waitFor({ state: "detached" });
   assert.equal(context.pages().length, 2);
-  const target = context.pages()[1]!;
+  const target = pageAt(1);
   assert.equal(target.url(), listing.url);
   assert.match(await target.evaluate(() => document.cookie), /session=synthetic/);
   assert.equal(await search.inputValue(), "近地铁");
@@ -215,10 +218,12 @@ test("report notes appear once at the scope they apply to", async () => {
   using db = new Catalog(":memory:");
   const rows = [3300, 3500, 3400, 3600].map((monthlyRent, i) => ({
     ...listing,
-    title: "测试公寓 " + (i + 1) + " 幢",
+    title: `测试公寓 ${i + 1} 幢`,
     url: listing.url + i,
     monthlyRent,
   }));
+  const [first, , third, fourth] = rows;
+  assert.ok(first && third && fourth);
   db.save(rows);
   const brief = {
     title: "入住方案",
@@ -236,10 +241,9 @@ test("report notes appear once at the scope they apply to", async () => {
     target: "new",
     title: "租期对比",
     candidates: [
-      brief.candidates[0]!,
-      brief.candidates[1]!,
-      { url: rows[2]!.url, reason: "按月付租" },
-      { url: rows[3]!.url, reason: "租期半年", caution: "长租先问能否续签" },
+      ...brief.candidates.slice(0, 2),
+      { url: third.url, reason: "按月付租" },
+      { url: fourth.url, reason: "租期半年", caution: "长租先问能否续签" },
     ],
   });
   await using app = await desktop(db);
@@ -258,7 +262,7 @@ test("report notes appear once at the scope they apply to", async () => {
   await search.fill("确认交房");
   await note.waitFor();
   assert.equal(await body.locator(".compare-row").count(), 2);
-  await search.fill(rows[0]!.title);
+  await search.fill(first.title);
   await body.locator(".caution").waitFor();
   assert.equal(await body.locator(".caution").innerText(), "确认交房日期");
   await button("下一份报告").click();
@@ -271,7 +275,7 @@ test("reading a long report preserves its place through navigation, updates and 
   using db = new Catalog(":memory:");
   const rows = Array.from({ length: 45 }, (_, i) => ({
     ...listing,
-    title: "整租 · 测试小区 " + (i + 1) + " 幢",
+    title: `整租 · 测试小区 ${i + 1} 幢`,
     url: listing.url + i,
     monthlyRent: 6000 - i,
   }));
@@ -301,16 +305,18 @@ test("reading a long report preserves its place through navigation, updates and 
   await page.getByText("全部记录", { exact: true }).waitFor();
   assert.match(await page.locator(".group-note").innerText(), /以下 44 套.*询问租期/);
   const search = page.getByLabel("搜索报告内房源");
+  const [last, current, next] = [rows[44], rows[25], rows[24]];
+  assert.ok(last && current && next);
   await search.fill("核实车位");
-  await button(rows[44]!.title).waitFor();
+  await button(last.title).waitFor();
   assert.equal(await page.locator(".compare-row").count(), 1);
   await search.fill("采光");
   await button("按月租从低到高").click();
-  await button(rows[25]!.title).click();
+  await button(current.title).click();
   await button("下一套").click();
-  await page.getByRole("dialog").getByText(rows[24]!.title).waitFor();
+  await page.getByRole("dialog").getByText(next.title).waitFor();
   await page.keyboard.press("Escape");
-  await button(rows[24]!.title).waitFor();
+  await button(next.title).waitFor();
   assert.equal(await page.locator(".compare-row").count(), 40);
   await page.getByRole("button", { name: /显示更多房源/ }).click();
   const body = page.locator(".report-body");

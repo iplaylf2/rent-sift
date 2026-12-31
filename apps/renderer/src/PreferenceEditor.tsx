@@ -3,7 +3,7 @@ import type { Filters, Preferences } from "@rent-sift/rentals";
 import { rentalTypes } from "@rent-sift/rentals/text";
 import { createSignal, For } from "solid-js";
 
-import { call, errorText } from "./client.ts";
+import { call, handleAction } from "./client.ts";
 import { Dialog } from "./Dialogs.tsx";
 
 type Trip = NonNullable<Preferences["publicTransit"]>[number];
@@ -54,7 +54,7 @@ export function PreferenceEditor(props: {
   const [busy, setBusy] = createSignal(false);
   const [confirm, setConfirm] = createSignal(false);
 
-  async function save(form: HTMLFormElement | null) {
+  const save = handleAction(setError, async (form: HTMLFormElement | null) => {
     if (!form && !confirm()) {
       setConfirm(true);
       setError("");
@@ -65,13 +65,11 @@ export function PreferenceEditor(props: {
       setBusy(true);
       await call("setPreferences", { value, expected });
       props.onClose();
-    } catch (e) {
-      setError(errorText(e));
     } finally {
       setBusy(false);
       props.refresh();
     }
-  }
+  });
 
   return (
     <Dialog title="找房偏好" onClose={props.onClose}>
@@ -80,7 +78,7 @@ export function PreferenceEditor(props: {
         onInput={() => setConfirm(false)}
         onSubmit={(e) => {
           e.preventDefault();
-          void save(e.currentTarget);
+          save(e.currentTarget);
         }}
       >
         <p>默认按以下条件筛选，留空不限。月租按挂牌价计算。</p>
@@ -187,7 +185,7 @@ export function PreferenceEditor(props: {
             type="button"
             disabled={!expected || busy()}
             class="danger"
-            onClick={() => void save(null)}
+            onClick={() => save(null)}
           >
             {confirm() ? "确认清空全部偏好" : "清空偏好"}
           </button>

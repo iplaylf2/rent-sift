@@ -51,14 +51,15 @@ export const buckets = type({ "+": "reject", start: count, total: count }).array
 
 export type History = typeof prices.infer;
 
-export type Report = {
-  metrics: typeof metrics.infer;
-  sources: typeof sources.infer;
-  buckets: typeof buckets.infer;
-  step: number;
-  items: typeof listings.infer;
-  cities: string[];
-  platforms: string[];
-  page: number;
-  pageCount: number;
-};
+export const report = type({
+  metrics,
+  sources,
+  buckets,
+  step: "number",
+  items: listings,
+  cities: "string[]",
+  platforms: "string[]",
+  page: count,
+  pageCount: count,
+});
+export type Report = typeof report.infer;

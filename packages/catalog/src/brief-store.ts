@@ -94,17 +94,20 @@ export function readBrief(db: DatabaseSync, id: number | undefined, follow: bool
       FROM brief b LEFT JOIN brief_revision r ON r.briefId=b.id ORDER BY id DESC`)
       .all(),
   );
-  const groups = Map.groupBy(snapshots, (row) => row.series);
-  const history = Array.from(groups.values(), ([latest, ...versions]) => ({
-    ...latest!,
-    versions,
-  }));
+  const groups = new Map<number, Archive["history"][number]>();
+  for (const row of snapshots) {
+    const latest = groups.get(row.series);
+    if (latest) latest.versions.push(row);
+    else groups.set(row.series, { ...row, versions: [] });
+  }
+  const history = [...groups.values()];
   const selected =
     id === undefined
       ? (snapshots.find((row) => row.kind === "analysis") ?? snapshots[0])
       : snapshots.find((row) => row.id === id);
   if (!selected) return { history, report: null };
-  const current = follow ? groups.get(selected.series)![0]! : selected;
+  const current = follow ? snapshots.find((entry) => entry.series === selected.series) : selected;
+  if (!current) throw new Error("找不到报告的最新版本。");
   const {
     summary,
     caveat,

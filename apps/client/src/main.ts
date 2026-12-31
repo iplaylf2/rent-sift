@@ -3,12 +3,12 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { Catalog } from "@rent-sift/catalog";
 import { draft } from "@rent-sift/catalog/briefs";
 import { analysisFields, searchFields } from "@rent-sift/catalog/report";
+import { byPlatform } from "@rent-sift/desktop";
 import { platforms } from "@rent-sift/platforms";
 import { filterFields, mergeFilters, preferences as preferencesSchema } from "@rent-sift/rentals";
 import { type } from "arktype";
 
 import { RentalBrowser } from "./browser.ts";
-import { byPlatform } from "./commands.ts";
 import { version } from "./version.ts";
 
 const handoff =
