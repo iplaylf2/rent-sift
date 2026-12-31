@@ -35,18 +35,6 @@ export const tables = `
   ) STRICT;
 `;
 
-export function reportSchema(db: DatabaseSync) {
-  const names = db
-    .prepare(
-      "SELECT name FROM sqlite_schema WHERE type='table' AND name IN ('brief_item','brief_revision','brief_terms')",
-    )
-    .all()
-    .map((row) => row.name);
-  if (!names.includes("brief_item")) return "none";
-  if (!names.includes("brief_revision")) return "unversioned";
-  return names.includes("brief_terms") ? "detailed" : "versioned";
-}
-
 type Analysis = typeof draft.infer;
 type Capture = Pick<Analysis, "title" | "summary" | "caveat"> & {
   candidates: { url: string }[];
@@ -99,14 +87,11 @@ export function writeBrief(db: DatabaseSync, input: Analysis | Capture) {
 }
 
 export function readBrief(db: DatabaseSync, id: number | undefined, follow: boolean): Archive {
-  const schema = reportSchema(db);
-  if (schema === "none") return { history: [], report: null };
-  const linked = schema !== "unversioned";
   const snapshots = heading.array().assert(
     db
-      .prepare(`SELECT id,title,created,size,${linked ? "COALESCE(r.series,b.id)" : "b.id"} AS series,
+      .prepare(`SELECT id,title,created,size,COALESCE(r.series,b.id) AS series,
       CASE WHEN capture IS NULL THEN 'analysis' ELSE 'capture' END AS kind
-      FROM brief b ${linked ? "LEFT JOIN brief_revision r ON r.briefId=b.id" : ""} ORDER BY id DESC`)
+      FROM brief b LEFT JOIN brief_revision r ON r.briefId=b.id ORDER BY id DESC`)
       .all(),
   );
   const groups = Map.groupBy(snapshots, (row) => row.series);
@@ -128,8 +113,8 @@ export function readBrief(db: DatabaseSync, id: number | undefined, follow: bool
     db.prepare("SELECT summary,caveat,capture FROM brief WHERE id=?").get(current.id),
   );
   const items = db
-    .prepare(`SELECT l.*,i.rent,i.reason,i.caution,${schema === "detailed" ? "json_remove(t.data, '$.question')" : "NULL"} AS terms FROM brief_item i
-      ${schema === "detailed" ? "LEFT JOIN brief_terms t USING (briefId,url)" : ""}
+    .prepare(`SELECT l.*,i.rent,i.reason,i.caution,t.data AS terms FROM brief_item i
+      LEFT JOIN brief_terms t USING (briefId,url)
       JOIN current_listing l ON l.url=i.url WHERE i.briefId=? ORDER BY i.position`)
     .all(current.id)
     .map(({ rent, reason, caution, terms: rawTerms, ...row }) => ({

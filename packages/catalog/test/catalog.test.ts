@@ -180,7 +180,7 @@ test("reports survive upgrades and repricing, link to current favorites and hono
   {
     using old = new DatabaseSync(path);
     old.exec(
-      "DROP TABLE brief_terms; DROP TABLE brief_revision; DROP TABLE brief_item; DROP TABLE brief",
+      "DROP TABLE brief_terms; DROP TABLE brief_revision; DROP TABLE brief_item; DROP TABLE brief; PRAGMA user_version=3",
     );
   }
   const analysis = {
@@ -189,6 +189,7 @@ test("reports survive upgrades and repricing, link to current favorites and hono
     caveat: "通勤未核实",
     candidates: [second, first].map(({ url }) => ({ url, reason: "近车站", caution: "核实朝向" })),
   };
+  assert.throws(() => new Catalog(path, { readOnly: true }), /升级/);
   using db = new Catalog(path);
   for (const extra of [analysis.candidates[0]!, { url: listing(3, 3000).url, reason: "未知" }]) {
     assert.throws(
@@ -237,7 +238,6 @@ test("daily analyses keep immutable versions, independent reports and capture re
     old.save([item]);
     yesterday = old.publish(draft);
     using raw = new DatabaseSync(path);
-    raw.exec("DROP TABLE brief_terms; DROP TABLE brief_revision");
     raw.prepare("UPDATE brief SET created=?").run(new Date().setHours(0, 0, 0, 0) - 1);
     using reader = new Catalog(path, { readOnly: true });
     assert.equal(reader.reports().report?.id, yesterday);
@@ -286,16 +286,8 @@ test("a comparison preserves original charges and cleans up with the candidate",
     caveat: "待核",
     candidates: [{ url: home.url, reason: "近地铁" }],
   };
-  {
-    using db = new Catalog(path);
-    db.save([home]);
-    db.publish(analysis);
-    using raw = new DatabaseSync(path);
-    raw.exec("DROP TABLE brief_terms");
-    using reader = new Catalog(path, { readOnly: true });
-    assert.equal(reader.reports().report?.items[0]?.terms, undefined);
-  }
   using db = new Catalog(path);
+  db.save([home]);
   const terms = { monthlyFee: 100, brokerFee: 0, shortlist: true };
   const id = db.publish({ ...analysis, candidates: [{ ...analysis.candidates[0]!, terms }] });
   db.save([{ ...home, monthlyRent: 4000 }]);
@@ -307,13 +299,50 @@ test("a comparison preserves original charges and cleans up with the candidate",
   raw.exec(
     "UPDATE brief_terms SET data=json_set(data,'$.question','旧版文案','$.station','旧站','$.rideMinutes',15)",
   );
-  db.setPreferences({ filters: {}, publicTransit: [{ destination: "新目的地" }] });
+  raw.exec("PRAGMA user_version=3");
+  using upgraded = new Catalog(path);
+  assert.equal(raw.prepare("PRAGMA user_version").get()!.user_version, 4);
+  assert.equal(
+    raw.prepare("SELECT json_type(data,'$.question') AS field FROM brief_terms").get()?.field,
+    null,
+  );
   using reader = new Catalog(path, { readOnly: true });
   assert.deepEqual(reader.reports(id).report?.items[0]?.terms, {
     ...terms,
     station: "旧站",
     rideMinutes: 15,
   });
-  db.remove(home.url);
+  upgraded.remove(home.url);
   assert.equal(raw.prepare("SELECT 1 FROM brief_terms").get(), undefined);
+});
+
+test("an interrupted v3 upgrade leaves the version, report and schema intact", () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-upgrade-"));
+  const path = join(dir.path, "catalog.sqlite3");
+  const home = listing(1, 3000);
+  {
+    using db = new Catalog(path);
+    db.save([home]);
+    db.publish({
+      title: "旧版报告",
+      summary: "一套",
+      caveat: "待核",
+      candidates: [{ url: home.url, reason: "预算内", terms: { deposit: 3000 } }],
+    });
+  }
+  using raw = new DatabaseSync(path);
+  raw.exec(`
+    PRAGMA user_version=3;
+    DROP INDEX by_url;
+    UPDATE brief_terms SET data=json_set(data,'$.question','旧版文案');
+    CREATE TRIGGER interrupt_upgrade BEFORE UPDATE ON brief_terms
+      BEGIN SELECT RAISE(ABORT, 'interrupted'); END;
+  `);
+  assert.throws(() => new Catalog(path), /interrupted/);
+  assert.equal(raw.prepare("PRAGMA user_version").get()?.user_version, 3);
+  assert.equal(raw.prepare("SELECT name FROM sqlite_schema WHERE name='by_url'").get(), undefined);
+  assert.equal(
+    raw.prepare("SELECT data ->> 'question' AS text FROM brief_terms").get()?.text,
+    "旧版文案",
+  );
 });

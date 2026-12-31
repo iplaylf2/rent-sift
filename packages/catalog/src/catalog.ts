@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { type Listing, listingsByUrl, type Preferences, preferences } from "@rent-sift/rentals";
 
-import { readBrief, reportSchema, tables, writeBrief } from "./brief-store.ts";
+import { readBrief, tables, writeBrief } from "./brief-store.ts";
 import type { capture, draft } from "./briefs.ts";
 import * as rows from "./report.ts";
 
@@ -23,7 +23,7 @@ export function dataDirectory() {
 
 type Search = typeof rows.search.infer;
 
-const schemaVersion = 3;
+const schemaVersion = 4;
 const schema = `
   CREATE TABLE access (
     platform TEXT PRIMARY KEY,
@@ -59,7 +59,6 @@ const schema = `
     id INTEGER PRIMARY KEY CHECK (id = 1),
     data TEXT NOT NULL CHECK (json_valid(data))
   ) STRICT;
-  PRAGMA user_version = ${schemaVersion};
 `;
 
 const orders = {
@@ -107,8 +106,6 @@ export class Catalog {
     });
     try {
       this.#initialize(readOnly && !memory);
-      if (!readOnly && reportSchema(this.#db) !== "detailed")
-        this.#transaction("BEGIN IMMEDIATE", () => this.#db.exec(tables));
       if (readOnly && memory) this.#db.exec("PRAGMA query_only=ON");
     } catch (error) {
       this.#db.close();
@@ -116,23 +113,32 @@ export class Catalog {
     }
   }
 
-  #initialized() {
+  #version() {
     const version = this.#db.prepare("PRAGMA user_version").get()!.user_version;
-    if (version === 0) return false;
-    if (version !== schemaVersion)
+    if (version !== 0 && version !== 3 && version !== schemaVersion)
       throw new Error("房源库版本不匹配，请使用相应版本的 Rent Sift。");
-    return true;
+    return version;
   }
 
   #initialize(readOnly: boolean) {
     const deadline = performance.now() + timeout;
     // SQLite can skip the busy handler when two processes initialize WAL together.
-    while (!this.#initialized()) {
+    for (;;) {
+      const current = this.#version();
+      if (current === schemaVersion) return;
+      if (readOnly && current === 3) throw new Error("请先备份房源库并打开新版桌面端完成升级。");
       if (!readOnly) {
         try {
           this.#db.exec("PRAGMA journal_mode=WAL");
           this.#transaction("BEGIN IMMEDIATE", () => {
-            if (!this.#initialized()) this.#db.exec(schema);
+            const version = this.#version();
+            if (version === schemaVersion) return;
+            if (version === 0) this.#db.exec(schema);
+            this.#db.exec(tables);
+            if (version === 3)
+              this.#db.exec(`UPDATE brief_terms SET data=json_remove(data, '$.question')
+                WHERE json_type(data, '$.question') IS NOT NULL`);
+            this.#db.exec(`PRAGMA user_version = ${schemaVersion}`);
           });
           return;
         } catch (error) {
@@ -322,10 +328,8 @@ export class Catalog {
       values.push(query.maxRent);
     }
     if (query.reportId !== undefined) {
-      if (reportSchema(this.#db) !== "none") {
-        conditions.push("url IN (SELECT url FROM brief_item WHERE briefId = ?)");
-        values.push(query.reportId);
-      } else conditions.push("0");
+      conditions.push("url IN (SELECT url FROM brief_item WHERE briefId = ?)");
+      values.push(query.reportId);
     }
     if (query.starred) conditions.push("starred = 1");
     if (query.reduced) conditions.push("monthlyRent < previousRent");
