@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdtempDisposableSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,15 +28,22 @@ test(
     timeout: 10000,
   },
   async (t) => {
-    using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-mcp-"));
+    const dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-mcp-"));
     const path = join(dir.path, "rentals.sqlite3");
     const child = spawn(process.execPath, ["src/main.ts"], {
       cwd: new URL("../", import.meta.url),
       stdio: ["pipe", "pipe", "inherit"],
       env: { ...process.env, RENT_SIFT_DATA_DIR: dir.path },
     });
-    t.onTestFinished(() => {
-      child.kill();
+    const closed = once(child, "close");
+    t.onTestFinished(async () => {
+      // Windows keeps the SQLite files locked until the MCP process exits.
+      try {
+        if (child.exitCode === null) child.kill();
+        await closed;
+      } finally {
+        dir.remove();
+      }
     });
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
 
@@ -221,5 +229,7 @@ test(
     await output("publish_report", { ...report, target: "new" });
     assert.equal(db.reports().history.length, 2);
     child.stdin.end();
+    await closed;
+    assert.equal(child.exitCode, 0);
   },
 );

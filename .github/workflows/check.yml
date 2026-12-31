@@ -3,6 +3,7 @@ name: Check
 on:
   pull_request:
     branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
   workflow_dispatch:
   push:
     tags: ["v*"]
@@ -10,12 +11,20 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
+    name: ${{ github.event.pull_request.draft && 'draft' || 'check' }} (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        os: >-
+          ${{ fromJSON(github.event.pull_request.draft
+            && '["ubuntu-latest"]'
+            || '["windows-latest", "macos-latest", "ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -25,9 +34,12 @@ jobs:
         with:
           require-lockfile: true
       - run: pnpm check
-      - run: pnpm browser:install --with-deps --only-shell
-      - run: pnpm test:browser
-      - run: pnpm bundle
+      - if: ${{ !github.event.pull_request.draft }}
+        run: pnpm browser:install --with-deps --only-shell
+      - if: ${{ !github.event.pull_request.draft }}
+        run: pnpm test:browser
+      - if: ${{ !github.event.pull_request.draft }}
+        run: pnpm bundle
       - if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
