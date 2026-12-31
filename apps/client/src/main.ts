@@ -9,6 +9,7 @@ import { type } from "arktype";
 
 import { RentalBrowser } from "./browser.ts";
 import { byPlatform } from "./commands.ts";
+import { version } from "./version.ts";
 
 const handoff =
   "勿刷新或重试。验证时保留原页，仅用 browser_status 观察，房源恢复后继续已授权任务。登录或限流后等用户处理并确认。限流确认后用 confirm_resume 解除暂停。";
@@ -32,7 +33,7 @@ function result(data: Record<string, unknown>) {
 }
 
 serveStdio(() => {
-  const server = new McpServer({ name: "rent-sift", version: "0.1.0" });
+  const server = new McpServer({ name: "rent-sift", version });
   let db: Catalog | undefined;
   const writable = () => (db ??= new Catalog());
   const browser = new RentalBrowser(writable);

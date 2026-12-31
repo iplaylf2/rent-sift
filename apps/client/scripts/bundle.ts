@@ -16,12 +16,15 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { version } from "../src/version.ts";
 import { buildUI } from "./ui.ts";
 
 const pnpm = process.env.npm_execpath;
 assert.ok(pnpm, "请从仓库根目录运行 pnpm bundle");
+if (process.env.GITHUB_REF_TYPE === "tag")
+  assert.equal(process.env.GITHUB_REF_NAME, `v${version}`, "发布标签与客户端版本不匹配");
 const windows = process.platform === "win32";
-const name = `rent-sift-${process.platform}-${process.arch}`;
+const name = `rent-sift-${version}-${process.platform}-${process.arch}`;
 const output = resolve("dist");
 mkdirSync(output, { recursive: true });
 using temp = mkdtempDisposableSync(join(output, ".build-"));
@@ -45,7 +48,8 @@ execFileSync(
     "--config.node-linker=hoisted",
     "deploy",
     "--prod",
-    "--offline",
+    "--frozen-lockfile",
+    "--prefer-offline",
     deployed,
   ],
   { stdio: "inherit" },
@@ -58,7 +62,10 @@ cpSync(join(deployed, "node_modules"), modules, {
     !/\.(?:ts|mts|cts|map)$/.test(file),
 });
 cpSync(join(compiled, "apps/client/src"), stage, { recursive: true });
-writeFileSync(join(stage, "package.json"), JSON.stringify({ type: "module", private: true }));
+writeFileSync(
+  join(stage, "package.json"),
+  JSON.stringify({ type: "module", private: true, version }),
+);
 for (const folder of readdirSync(join(compiled, "packages"))) {
   const {
     name: packageName,
@@ -111,7 +118,7 @@ const path = join(output, archive);
 for (const file of readdirSync(stage, { recursive: true, encoding: "utf8" })) {
   assert.doesNotMatch(
     basename(file),
-    /^(?:\.env(?:\..*)?|\.local|.*\.sqlite3(?:-.*)?|Cookies|History|Login Data)$/i,
+    /^(?:\.env(?:\..*)?|\.local|.*\.sqlite3(?:-.*)?|rent-sift-chromium|Cookies|History|Login Data)$/i,
     "安装包包含本机配置、数据库或浏览器数据",
   );
 }
@@ -146,7 +153,9 @@ const response = execFileSync(command, args, {
   })}\n`,
   encoding: "utf8",
 });
-assert.equal(JSON.parse(response).result.serverInfo.name, "rent-sift");
+const { serverInfo } = JSON.parse(response).result;
+assert.equal(serverInfo.name, "rent-sift");
+assert.equal(serverInfo.version, version);
 for (const file of ["index.html", "app.js", "app.css", "licenses.md"])
   assert.ok(existsSync(join(unpacked, "ui", file)));
 execFileSync(
