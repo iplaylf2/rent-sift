@@ -47,7 +47,7 @@ export default {
   ],
   options: {
     doNotFollow: { path: "(^|/)node_modules/" },
-    exclude: { path: "^(apps|packages)/[^/]+/(dist|coverage|\\.moon)/" },
+    exclude: { path: "^(apps|packages)/[^/]+/(dist|coverage)/" },
     tsPreCompilationDeps: "specify",
     enhancedResolveOptions: {
       exportsFields: ["exports"],

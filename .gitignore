@@ -1,7 +1,5 @@
 node_modules/
 .pnpm-store/
-.moon/cache/
-.moon/docker/
 dist/
 coverage/
 *.tsbuildinfo
