@@ -244,6 +244,34 @@ test("only the managed detail tab is reused and delayed challenges take focus on
   assert.deepEqual(requests, [first, manual.url(), second, managed.url(), third]);
 });
 
+test("a pause during focus keeps the original detail tab and sends no navigation", async (t) => {
+  const { client, db, pageAt, requests } = session(t, (route) =>
+    route.fulfill(html("房屋信息 3900元/月")),
+  );
+  const first = lianjia + "BJ101.html";
+  const next = lianjia + "BJ102.html";
+  db.save(
+    [first, next].map((url) => ({
+      url,
+      title: "合成房源",
+      platform: "lianjia",
+      city: "北京",
+      details: "朝南",
+      rentalType: null,
+      bedrooms: null,
+      monthlyRent: 3900,
+    })),
+  );
+  await client.openListing(first);
+  vi.spyOn(db, "reserveNavigation").mockReturnValue(0);
+  vi.spyOn(pageAt(), "bringToFront").mockImplementationOnce(async () => {
+    db.pause("lianjia", Date.now() + 60_000);
+  });
+  await assert.rejects(client.openListing(next), /限流/);
+  assert.equal(pageAt().url(), first);
+  assert.deepEqual(requests, [first]);
+});
+
 test("a detail challenge pauses just that platform and details never count as lists", async (t) => {
   const detail = `${lianjia}BJ100.html`;
   const { client, newPage, requests } = session(t, (route) => {
@@ -312,7 +340,7 @@ test("a denied page cannot leak cards and a user navigation restores access", as
 });
 
 test("an in-page rate limit pauses collection even when old cards remain", async (t) => {
-  const { client, pageAt, requests } = session(t, (route) =>
+  const { client, pageAt, requests, db } = session(t, (route) =>
     route.request().url() === lianjia
       ? route.fulfill(html(card))
       : route.fulfill({ status: 429, body: "slow down" }),
@@ -325,7 +353,68 @@ test("an in-page rate limit pauses collection even when old cards remain", async
   const result = await client.collect({});
   assert.equal(result.pages[0]?.state, "rate_limited");
   assert.deepEqual(result.listings, []);
+  assert.throws(() => client.access.confirm("lianjia"), /冷却/);
+  using clock = vi.spyOn(Date, "now");
+  clock.mockReturnValue(db.blockedUntil("lianjia") + 1);
+  assert.equal((await client.status()).tabs[0]?.state, "rate_limited");
+  const expired = await client.collect({}, { save: true, includeListings: true });
+  assert.deepEqual(expired.listings, []);
+  assert.equal(expired.reportId, null);
+  client.access.confirm("lianjia");
+  assert.equal(db.search().metrics.total, 0);
+  assert.equal((await client.collect({})).matched, 1);
   assert.deepEqual(requests, [lianjia, "https://bj.lianjia.com/list"]);
+});
+
+test("a late challenge discards earlier tabs of that platform from previews and receipts", async (t) => {
+  const next = lianjia + "pg2/";
+  const { client, newPage, db, requests } = session(t, (route) =>
+    route.fulfill(html(route.request().url() === woaiwojia ? otherCards : card)),
+  );
+  await client.open(lianjia);
+  const second = await newPage();
+  await second.goto(next);
+  await client.status();
+  const challenge = async () => {
+    await second.evaluate(() => {
+      const dialog = document.createElement("dialog");
+      dialog.open = true;
+      dialog.innerText = "请完成人机验证";
+      document.body.append(dialog);
+    });
+  };
+  await challenge();
+  const preview = await client.collect({});
+  assert.deepEqual(preview.listings, []);
+  assert.deepEqual(
+    preview.pages.map((p) => p.count),
+    [0, 0],
+  );
+  assert.equal((await client.collect({}, { save: true })).reportId, null);
+  await second.setContent(card);
+  await client.status();
+  await client.open(woaiwojia);
+  await challenge();
+  const capture = await client.collect({}, { save: true, includeListings: true });
+  assert.equal(capture.saved, 2);
+  assert.deepEqual(
+    capture.pages.map((p) => p.count),
+    [0, 0, 2],
+  );
+  assert.equal(capture.duplicates, 0);
+  assert.equal(db.search({ platform: "lianjia" }).metrics.total, 0);
+  assert.equal(db.reports().report?.capture?.matched, 2);
+  assert.deepEqual(requests, [lianjia, next, woaiwojia]);
+});
+
+test("visible throttling pauses the platform after the notice disappears", async (t) => {
+  const { client, pageAt, requests } = session(t, (route) =>
+    route.fulfill(html("<h1>访问过于频繁，请完成安全验证</h1>" + card)),
+  );
+  assert.equal((await client.open(lianjia)).state, "rate_limited");
+  await pageAt().setContent(card);
+  assert.deepEqual((await client.collect({})).listings, []);
+  assert.deepEqual(requests, [lianjia]);
 });
 
 const loginEntry = '<span class="typeShowUser"><span class="btn-login">登录</span>/注册</span>';
@@ -442,7 +531,7 @@ test("status reports visible account controls without navigation or private deta
       ),
     ),
   );
-  assert.deepEqual(await client.status(), { mode: "idle", tabs: [] });
+  assert.deepEqual(await client.status(), { mode: "idle", tabs: [], pauses: [] });
   await client.open(lianjia);
   await client.open(woaiwojia);
   const status = await client.status();

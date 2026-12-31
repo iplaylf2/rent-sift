@@ -183,6 +183,7 @@ export class Catalog {
     });
   }
 
+  // A nonzero deadline stays paused until the user confirms, even across restarts.
   blockedUntil(platform: string) {
     const row = this.#db
       .prepare("SELECT blockedUntil FROM access WHERE platform = ?")
@@ -197,12 +198,21 @@ export class Catalog {
       .run(platform, until);
   }
 
+  confirmResume(platform: string, now: number) {
+    const result = this.#db
+      .prepare(`UPDATE access SET blockedUntil=0
+      WHERE platform=? AND blockedUntil > 0 AND blockedUntil <= ?`)
+      .run(platform, now);
+    if (!result.changes) throw new Error("平台未暂停或仍在冷却中，请检查状态。");
+  }
+
   reserveNavigation(platform: string, now: number, interval: number) {
     return this.#transaction("BEGIN IMMEDIATE", () => {
       const state = this.#db
-        .prepare("SELECT max(nextOpen, blockedUntil) AS until FROM access WHERE platform = ?")
+        .prepare("SELECT nextOpen, blockedUntil FROM access WHERE platform = ?")
         .get(platform);
-      const wait = Number(state?.until ?? 0) - now;
+      if (state?.blockedUntil) return null;
+      const wait = Number(state?.nextOpen ?? 0) - now;
       if (wait > 0) return wait;
       this.#db
         .prepare(`INSERT INTO access(platform, nextOpen) VALUES (?, ?)

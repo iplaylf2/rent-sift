@@ -1,5 +1,3 @@
-import { setTimeout as delay } from "node:timers/promises";
-
 import type { Catalog } from "@rent-sift/catalog";
 import {
   matchesLoginHome,
@@ -14,37 +12,35 @@ import {
 import { type Filters, type Listing, listingsByUrl, matches } from "@rent-sift/rentals";
 import type { BrowserContext, Page } from "patchright";
 
+import { PlatformAccess } from "./access.ts";
 import type { BrowserStatus, PageReport } from "./commands.ts";
-import { handoff, inspect, type PageAction, waitForVisible } from "./page.ts";
+import { PageMonitor } from "./monitor.ts";
+import { handoff, waitForVisible } from "./page.ts";
 import { browserProfile } from "./profile.ts";
 
 const navigationInterval = 5_000;
-const minimumBackoff = 60_000;
 type BrowserProfile = ReturnType<typeof browserProfile>;
 
-function retryAt(value: string | undefined) {
-  const now = Date.now();
-  const deadline =
-    value && /^\d+$/.test(value) ? now + Number(value) * 1000 : Date.parse(value ?? "");
-  return Math.max(now + minimumBackoff, Number.isSafeInteger(deadline) ? deadline : 0);
+function verificationHold(platform: string) {
+  return handoff(platform, "同平台窗口出现验证提示，正在等待原页面恢复。");
 }
 
 export class RentalBrowser {
   #context: Promise<BrowserContext> | undefined;
   #profile: BrowserProfile;
-  #verification = new Map<Page, string>();
-  #recovered = new Map<string, Page>();
+  #monitor: PageMonitor;
   #opening = false;
   #tabIds = new WeakMap<Page, number>();
   #lastId = 0;
   #requested = new WeakMap<Page, { site: Platform; url: string }>();
-  #denied = new WeakSet<Page>();
-  #backoff = new Map<string, number>();
+  readonly access: PlatformAccess;
   #catalog: () => Catalog;
 
   constructor(catalog: () => Catalog, profile: BrowserProfile = browserProfile()) {
     this.#catalog = catalog;
+    this.access = new PlatformAccess(catalog);
     this.#profile = profile;
+    this.#monitor = new PageMonitor(profile.verification, this.access);
   }
 
   #site(page: Page, url = new URL(page.url())) {
@@ -53,38 +49,14 @@ export class RentalBrowser {
       platformForDetail(url) ??
       platformForLogin(url) ??
       platforms.find((site) => matchesLoginHome(site, url)) ??
-      (this.#verification.has(page) ? platformForOrigin(url) : undefined) ??
+      (this.#monitor.pending.has(page) ? platformForOrigin(url) : undefined) ??
       this.#requested.get(page)?.site
     );
   }
 
   verification() {
     if (!this.#context) return { ...this.#profile.verification.external(), external: true };
-    return {
-      platforms: [...new Set(this.#verification.values())],
-      recovered: [...this.#recovered.keys()],
-      external: false,
-    };
-  }
-
-  #dismiss(platform: string) {
-    if (this.#recovered.delete(platform)) this.#profile.verification.set(platform, undefined);
-  }
-
-  #track(page: Page, platform?: string, recovered = false) {
-    const previous = this.#verification.get(page);
-    if (previous === platform) return;
-    this.#verification.delete(page);
-    if (platform) this.#verification.set(page, platform);
-    if (previous && ![...this.#verification.values()].includes(previous)) {
-      if (recovered) this.#recovered.set(previous, page);
-      this.#profile.verification.set(previous, recovered ? "recovered" : undefined);
-    }
-    if (platform) {
-      this.#recovered.delete(platform);
-      this.#profile.verification.set(platform, "pending");
-      void page.bringToFront().catch(() => undefined);
-    }
+    return this.#monitor.status();
   }
 
   async focusVerification(platform: string) {
@@ -92,25 +64,7 @@ export class RentalBrowser {
       await this.#profile.channel.send({ verification: platform });
       return;
     }
-    for (const [page, id] of this.#verification) {
-      if (id === platform && !page.isClosed()) {
-        await page.bringToFront();
-        return;
-      }
-    }
-    throw new Error("当前没有待验证的窗口。");
-  }
-
-  // Dialogs can appear or disappear without navigation. Never refresh or collect here.
-  async #monitor(context: BrowserContext) {
-    while (!context.isClosed()) {
-      await delay(1500, undefined, { ref: false });
-      for (const page of context.pages()) {
-        const site = platformForOrigin(new URL(page.url()));
-        if (!site || page.isClosed()) continue;
-        await this.#inspect(page, site, "open").catch(() => undefined);
-      }
-    }
+    return this.#monitor.focus(platform);
   }
 
   async #start() {
@@ -126,93 +80,10 @@ export class RentalBrowser {
       });
     context.once("close", () => {
       stop?.();
-      this.#verification.clear();
-      this.#recovered.clear();
       this.#context = undefined;
     });
-    const watch = (page: Page) => {
-      const clearRecovery = () => {
-        for (const [platform, tab] of this.#recovered) if (tab === page) this.#dismiss(platform);
-      };
-      page.once("close", () => {
-        clearRecovery();
-        this.#track(page);
-      });
-      page.on("domcontentloaded", async () => {
-        clearRecovery();
-        const site = platformForOrigin(new URL(page.url()));
-        if (!site) return;
-        const url = page.url();
-        const result = await inspect(page, site, "open").catch(() => undefined);
-        if (result?.report.verification && !page.isClosed() && page.url() === url)
-          this.#track(page, site.id);
-      });
-    };
-    for (const page of context.pages()) watch(page);
-    context.on("page", watch);
-    context.on("response", (response) => {
-      const request = response.request();
-      const status = response.status();
-      const navigation = request.isNavigationRequest();
-      if (!navigation && (status !== 429 || !["fetch", "xhr"].includes(request.resourceType())))
-        return;
-      if (request.serviceWorker() || response.frame().parentFrame()) return;
-
-      const page = response.frame().page();
-      if (status === 429) {
-        const url = new URL(response.url());
-        const site = platformFor(url) ?? platformForLogin(url) ?? this.#site(page);
-        if (site && (navigation || site.host.test(url.hostname))) {
-          const until = retryAt(response.headers()["retry-after"]);
-          try {
-            this.#catalog().pause(site.id, until);
-          } catch (error) {
-            this.#backoff.set(site.id, Math.max(this.#backoff.get(site.id) ?? 0, until));
-            console.error("共享平台冷却时间写入失败", error);
-          }
-        }
-      }
-      if (!navigation) return;
-      if ([401, 403, 429].includes(status)) this.#denied.add(page);
-      else if (response.ok()) this.#denied.delete(page);
-    });
-    void this.#monitor(context);
+    this.#monitor.watch(context, (page) => this.#site(page));
     return context;
-  }
-
-  #limit(platform: string): PageReport | undefined {
-    const remaining =
-      Math.max(this.#backoff.get(platform) ?? 0, this.#catalog().blockedUntil(platform)) -
-      Date.now();
-    if (remaining <= 0) return undefined;
-    const retryAfterSeconds = Math.ceil(remaining / 1000);
-    return {
-      platform,
-      state: "rate_limited",
-      retryAfterSeconds,
-      message: `平台限流，请至少等待 ${retryAfterSeconds} 秒，再手动检查原窗口。`,
-    };
-  }
-
-  async #inspect(page: Page, site: Platform, action: PageAction): ReturnType<typeof inspect> {
-    const stop = this.#limit(site.id);
-    if (stop) return { report: stop, listings: [] };
-    const checking = this.#verification.get(page) === site.id;
-    const denied = this.#denied.has(page);
-    const result = await inspect(page, site, denied ? "status" : action, checking);
-    if (result.report.verification && !page.isClosed()) this.#track(page, site.id);
-    // A list request can return 429 while the tab is being read.
-    const limit = this.#limit(site.id);
-    if (limit) return { report: limit, listings: [] };
-    if (denied && result.report.state === "ready")
-      return { report: handoff(site.id, "原站拒绝访问，请检查原窗口。"), listings: [] };
-    if (
-      checking &&
-      (result.report.state === "ready" || result.report.state === "unrecognized") &&
-      !page.isClosed()
-    )
-      this.#track(page, undefined, true);
-    return result;
   }
 
   async openListing(input: string) {
@@ -243,7 +114,7 @@ export class RentalBrowser {
     const platform = site.id;
     const login = mode === "login";
     const action = login ? "login" : "open";
-    const limit = this.#limit(platform);
+    const limit = this.access.limit(platform);
     if (limit) return limit;
     if (this.#opening) {
       return { platform, state: "busy", message: "正在打开其他页面。" };
@@ -258,16 +129,16 @@ export class RentalBrowser {
       const context = await this.#context;
       const tabs = context.pages();
       for (const challenged of tabs) {
-        if (this.#verification.get(challenged) !== platform) continue;
+        if (this.#monitor.pending.get(challenged) !== platform) continue;
         await challenged.bringToFront();
-        const { report } = await this.#inspect(challenged, site, "status");
+        const { report } = await this.#monitor.inspect(challenged, site, "status");
         if (report.state !== "ready") return report;
       }
-      this.#dismiss(platform);
+      this.#monitor.dismiss(platform);
       const pending = tabs.find((tab) => platformForLogin(new URL(tab.url())) === site);
       if (pending) {
         await pending.bringToFront();
-        return (await this.#inspect(pending, site, "status")).report;
+        return (await this.#monitor.inspect(pending, site, "status")).report;
       }
       let reusable: Page | undefined;
       for (const tab of tabs) {
@@ -282,20 +153,20 @@ export class RentalBrowser {
                 : this.#requested.get(tab)?.url === target.href || current.href === target.href);
         if (mode === "detail" && !same && platformForDetail(current) === site) {
           // Leave manually opened tabs and user navigations alone.
-          if (this.#requested.get(tab)?.url !== current.href) continue;
-          reusable = tab;
+          if (this.#requested.get(tab)?.url === current.href) reusable = tab;
         }
-        const { report } = await this.#inspect(tab, site, same ? action : "open");
+        const { report } = await this.#monitor.inspect(tab, site, same ? action : "open");
         if (report.state !== "ready" || same) {
           if (!tab.isClosed()) await tab.bringToFront();
           return report;
         }
       }
       const remaining = this.#catalog().reserveNavigation(platform, Date.now(), navigationInterval);
+      if (remaining === null) return this.access.limit(platform) ?? handoff(platform);
       if (remaining > 0) {
         const retryAfterSeconds = Math.ceil(remaining / 1000);
         return (
-          this.#limit(platform) ?? {
+          this.access.limit(platform) ?? {
             platform,
             state: "busy",
             retryAfterSeconds,
@@ -310,33 +181,35 @@ export class RentalBrowser {
         (first?.url() === "about:blank" && !this.#requested.has(first)
           ? first
           : await context.newPage());
-      const paused = this.#limit(platform);
-      if (paused) {
-        if (!reusable) await page.close();
-        return paused;
-      }
-      if (
-        reusable &&
-        (this.#requested.get(page)?.url !== page.url() || this.#verification.has(page))
-      )
-        return handoff(platform);
-      this.#requested.set(page, { site, url: target.href });
       try {
         if (mode === "detail") await page.bringToFront();
+        // Focusing or creating a tab can yield to a challenge or 429 in another tab.
+        const paused = this.access.limit(platform);
+        if (paused || [...this.#monitor.pending.values()].includes(platform)) {
+          if (!reusable && page.url() === "about:blank") await page.close();
+          return paused ?? verificationHold(platform);
+        }
+        if (reusable && this.#requested.get(page)?.url !== page.url()) return handoff(platform);
+        this.#requested.set(page, { site, url: target.href });
         await page.goto(target.href, { waitUntil: "domcontentloaded" });
       } catch {
         return (
-          this.#limit(platform) ?? {
+          this.access.limit(platform) ?? {
             platform,
             state: "unavailable",
             message: "加载未完成，请用户检查原窗口，勿自动重试。",
           }
         );
       }
-      if (login && page.url() === target.href && !this.#denied.has(page)) {
+      if (
+        login &&
+        page.url() === target.href &&
+        !this.access.limit(platform) &&
+        !this.#monitor.pending.has(page)
+      ) {
         await waitForVisible(page.locator(site.login.entry), 3000);
       }
-      const { report } = await this.#inspect(page, site, action);
+      const { report } = await this.#monitor.inspect(page, site, action);
       if (mode === "detail" && report.state === "ready") {
         const final = new URL(page.url());
         if (final.origin !== target.origin || final.pathname !== target.pathname)
@@ -348,15 +221,16 @@ export class RentalBrowser {
     }
   }
 
-  async status(): Promise<BrowserStatus> {
+  async status(reader?: Catalog): Promise<BrowserStatus> {
     const context = await this.#context;
-    if (!context) return { mode: this.#profile.status(), tabs: [] };
+    if (!context)
+      return { mode: this.#profile.status(), tabs: [], pauses: this.access.pauses(reader) };
     const tabs: BrowserStatus["tabs"] = [];
     for (const page of context.pages()) {
       const url = new URL(page.url());
       const site = this.#site(page, url);
       if (!site) continue;
-      const { report } = await this.#inspect(page, site, "status");
+      const { report } = await this.#monitor.inspect(page, site, "status");
       if (page.isClosed() || page.url() !== url.href) continue;
       const list = platformFor(url) === site;
       const city =
@@ -365,7 +239,7 @@ export class RentalBrowser {
       this.#tabIds.set(page, id);
       tabs.push({ ...report, id, list, city });
     }
-    return { mode: "active", tabs };
+    return { mode: "active", tabs, pauses: this.access.pauses() };
   }
 
   async focus(id: number) {
@@ -378,25 +252,40 @@ export class RentalBrowser {
   async collect(filters: Filters, { save = false, includeListings = false } = {}) {
     const context = await this.#context;
     const start = performance.now();
-    const pages = [];
-    const items: Listing[] = [];
+    const results: Awaited<ReturnType<PageMonitor["inspect"]>>[] = [];
+    const waiting = new Set<string>();
     for (const page of context?.pages() ?? []) {
       const url = new URL(page.url());
       const site = this.#site(page, url);
-      if (!site || matchesLoginHome(site, url) || platformForDetail(url)) continue;
-      if ([...this.#verification].some(([tab, id]) => tab !== page && id === site.id)) {
-        pages.push({
-          ...handoff(site.id, "同平台窗口出现验证提示，正在等待原页面恢复。"),
-          count: 0,
-        });
+      if (!site) continue;
+      if (matchesLoginHome(site, url) || platformForDetail(url)) {
+        await this.#monitor.inspect(page, site, "open");
         continue;
       }
-      const result = await this.#inspect(page, site, "collect");
-      if (result.report.state === "ready") this.#dismiss(site.id);
-      pages.push({ ...result.report, count: result.listings.length });
-      items.push(...result.listings);
+      if ([...this.#monitor.pending].some(([tab, id]) => tab !== page && id === site.id)) {
+        results.push({ report: verificationHold(site.id), listings: [] });
+        waiting.add(site.id);
+        continue;
+      }
+      const result = await this.#monitor.inspect(page, site, "collect");
+      if (result.report.verification) waiting.add(site.id);
+      results.push(result);
     }
-    if (!pages.length) throw new Error("请先打开租房列表。");
+    if (!results.length) throw new Error("请先打开租房列表。");
+
+    // A later tab can block an earlier one. Exclude its platform from both preview and storage.
+    for (const id of this.#monitor.pending.values()) waiting.add(id);
+    const items: Listing[] = [];
+    const pages = results.map(({ report, listings }) => {
+      const { platform } = report;
+      const limit = this.access.limit(platform);
+      if (limit) return { ...limit, count: 0 };
+      if (waiting.has(platform) && !report.verification)
+        return { ...verificationHold(platform), count: 0 };
+      if (report.state === "ready") this.#monitor.dismiss(platform);
+      items.push(...listings);
+      return { ...report, count: listings.length };
+    });
     const listings = listingsByUrl(items);
     const duplicates = items.length - listings.size;
     for (const [url, item] of listings) {

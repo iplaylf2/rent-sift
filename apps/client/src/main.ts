@@ -8,9 +8,10 @@ import { filterFields, mergeFilters, preferences as preferencesSchema } from "@r
 import { type } from "arktype";
 
 import { RentalBrowser } from "./browser.ts";
+import { byPlatform } from "./commands.ts";
 
 const handoff =
-  "勿刷新或重试。验证时保留原页，仅用 browser_status 观察，房源恢复后继续已授权任务。登录或限流后等用户确认。";
+  "勿刷新或重试。验证时保留原页，仅用 browser_status 观察，房源恢复后继续已授权任务。登录或限流后等用户处理并确认。限流确认后用 confirm_resume 解除暂停。";
 const empty = type({ "+": "reject" });
 const savedPreferences = preferencesSchema.or("null");
 const preferenceOption = type.boolean
@@ -95,7 +96,23 @@ serveStdio(() => {
       inputSchema: empty,
       annotations: localRead,
     },
-    async () => result(await browser.status()),
+    async () => {
+      using reader = new Catalog(undefined, { readOnly: true });
+      return result(await browser.status(reader));
+    },
+  );
+
+  server.registerTool(
+    "confirm_resume",
+    {
+      description: "仅在冷却结束且用户明确确认已处理该平台限流后解除暂停。不会发起请求或采集。",
+      inputSchema: byPlatform,
+      annotations: { openWorldHint: false },
+    },
+    ({ platform }) => {
+      browser.access.confirm(platform);
+      return result({ platform, resumed: true });
+    },
   );
 
   server.registerTool(

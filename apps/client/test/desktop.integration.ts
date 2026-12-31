@@ -467,3 +467,21 @@ test("share selected matches across pages and preview a file before importing it
   await receiver.page.getByText("预计新增 0 套，跳过 2 条重复记录").waitFor();
   assert.ok(await receiver.button("确认导入").isDisabled());
 });
+
+test("confirming an expired pause without a tab never opens or saves a listing", async (t) => {
+  const { client, requests, db } = session(t, (route) => route.fulfill(html("合成列表")));
+  db.pause("lianjia", Date.now() - 1);
+  await using app = await desktop(db, client);
+  const { page, button } = app;
+  await button("采集房源").click();
+  const site = page.getByRole("region", { name: "链家" });
+  const open = site.getByRole("button", { name: "打开列表" });
+  await button("确认已处理").waitFor();
+  assert.ok(await open.isDisabled());
+  await button("确认已处理").click();
+  await page.getByText(/已确认处理限流/).waitFor();
+  await open.and(page.locator(":enabled")).waitFor();
+  assert.equal(db.blockedUntil("lianjia"), 0);
+  assert.equal(db.reports().history.length, 0);
+  assert.deepEqual(requests, []);
+});

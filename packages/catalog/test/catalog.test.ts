@@ -122,7 +122,12 @@ test("desktop and MCP reserve navigation and share the longest cooldown per plat
   mcp.pause("a", 90000);
   desktop.pause("a", 65000);
   assert.equal(desktop.blockedUntil("a"), 90000);
-  assert.equal(mcp.reserveNavigation("a", 6000, 5000), 84000);
+  assert.equal(mcp.reserveNavigation("a", 6000, 5000), null);
+  assert.throws(() => desktop.confirmResume("a", 89999), /冷却/);
+  using reopened = new Catalog(path);
+  assert.equal(reopened.reserveNavigation("a", 90000, 5000), null);
+  reopened.confirmResume("a", 90000);
+  assert.equal(mcp.blockedUntil("a"), 0);
   assert.equal(desktop.reserveNavigation("b", 6000, 5000), 0);
   assert.equal(desktop.reserveNavigation("a", 90000, 5000), 0);
 });

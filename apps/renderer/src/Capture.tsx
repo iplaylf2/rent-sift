@@ -128,6 +128,8 @@ function PlatformRow(props: {
   site: Platform;
   city: string | undefined;
   tabs: Tab[];
+  pause: Status["pauses"][number] | undefined;
+  confirmResume: (platform: string) => void;
   busy: boolean;
   open: (url: string, login?: boolean) => void;
   focus: (tab: Tab) => void;
@@ -152,13 +154,19 @@ function PlatformRow(props: {
           {state().focus?.verification === "waiting" && " · 等待房源显示"}
         </strong>
         <small
-          class={state().pending ? "attention" : ""}
+          class={state().pending || props.pause ? "attention" : ""}
           role={state().focus?.verification ? "alert" : undefined}
         >
-          {state().caption || target()?.hostname || "请使用列表网址"}
+          {props.pause?.message || state().caption || target()?.hostname || "请使用列表网址"}
+          {!!props.pause?.retryAfterSeconds && "处理后点「刷新状态」。"}
         </small>
       </div>
-      <Show when={state().loginUrl}>
+      <Show when={props.pause && !props.pause.retryAfterSeconds}>
+        <button type="button" disabled={props.busy} onClick={() => props.confirmResume(site.id)}>
+          确认已处理
+        </button>
+      </Show>
+      <Show when={!props.pause && state().loginUrl}>
         {(url) => (
           <button
             type="button"
@@ -175,7 +183,7 @@ function PlatformRow(props: {
         fallback={
           <button
             type="button"
-            disabled={props.busy || !target()}
+            disabled={props.busy || !!props.pause || !target()}
             onClick={() => props.open(target()!.href)}
           >
             打开列表
@@ -220,6 +228,7 @@ export function Capture(props: {
       (tab, _, tabs) =>
         tab.list &&
         tab.state === "ready" &&
+        !status()?.pauses.some((pause) => pause.platform === tab.platform) &&
         !tabs.some((other) => other.platform === tab.platform && other.verification),
     ).length ?? 0;
   const [reportId, setReportId] = createSignal<number | null>(null);
@@ -261,10 +270,18 @@ export function Capture(props: {
       setProgress("");
     }
   }
+  function confirmResume(platform: string) {
+    void run("正在解除暂停…", async () => {
+      await call("confirmResume", { platform });
+      return [`${platformName(platform)} · 已确认处理限流。`];
+    });
+  }
   function open(target: string, login = false) {
     void run(login ? "正在打开登录窗口…" : "正在打开列表…", async () => {
       const result = await call("open", { url: target, login });
-      return result.state === "ready" || result.verification ? [] : [result.message];
+      return result.state === "ready" || result.state === "rate_limited" || result.verification
+        ? []
+        : [result.message];
     });
   }
   function focus(tab: Tab) {
@@ -282,7 +299,7 @@ export function Capture(props: {
     } = await call("collect", apply() ? (props.preferences?.filters ?? {}) : {});
     setReportId(id);
     const issues = pages
-      .filter((p) => p.state !== "ready" && !p.verification)
+      .filter((p) => p.state !== "ready" && p.state !== "rate_limited" && !p.verification)
       .map((p) => `${platformName(p.platform)} · ${p.message}`);
     if (id === null) return issues;
     props.refresh();
@@ -320,6 +337,8 @@ export function Capture(props: {
                       site={site}
                       city={props.preferences?.filters.city}
                       tabs={current().tabs}
+                      pause={current().pauses.find((pause) => pause.platform === site.id)}
+                      confirmResume={confirmResume}
                       busy={busy()}
                       open={open}
                       focus={focus}

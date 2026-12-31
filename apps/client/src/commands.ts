@@ -1,5 +1,6 @@
 import type { Archive } from "@rent-sift/catalog/briefs";
 import { type History, type Report, search, type snapshot } from "@rent-sift/catalog/report";
+import { platforms } from "@rent-sift/platforms";
 import { filters, type Preferences, preferences } from "@rent-sift/rentals";
 import { type } from "arktype";
 
@@ -14,6 +15,7 @@ export type PageReport = {
 
 export type BrowserStatus = {
   mode: "idle" | "saved" | "external" | "active";
+  pauses: PageReport[];
   tabs: (PageReport & { id: number; list: boolean; city: string | null })[];
 };
 
@@ -21,6 +23,10 @@ const byUrl = type({ "+": "reject", url: "string.url" });
 const byId = type({ "+": "reject", id: "number.integer > 0 & number.safe" });
 const saved = preferences.or("null");
 const empty = type({ "+": "reject" });
+export const byPlatform = type({
+  "+": "reject",
+  platform: type.enumerated(...platforms.map(({ id }) => id)),
+});
 const params = {
   search,
   exportListings: search,
@@ -36,7 +42,8 @@ const params = {
   browserStatus: empty,
   verification: empty,
   focus: byId,
-  focusVerification: type({ "+": "reject", platform: type(/^[a-z0-9]+$/) }),
+  focusVerification: byPlatform,
+  confirmResume: byPlatform,
   clearLogin: empty,
   close: empty,
   open: byUrl.merge({ "+": "reject", "login?": "boolean" }),
@@ -59,6 +66,7 @@ type Results = {
   verification: { platforms: string[]; recovered: string[]; external: boolean };
   focus: null;
   focusVerification: null;
+  confirmResume: null;
   clearLogin: null;
   close: null;
   open: PageReport;

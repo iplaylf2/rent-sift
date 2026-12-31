@@ -75,6 +75,20 @@ test(
     assert.equal((await call("get_preferences")).structuredContent.preferences, null);
     assert.equal(existsSync(path), false);
     using db = new Catalog(path);
+    db.pause("lianjia", Date.now() - 1);
+    const paused = (await call("browser_status")).structuredContent;
+    assert.equal(paused.pauses[0].platform, "lianjia");
+    assert.equal(paused.pauses[0].retryAfterSeconds, 0);
+    assert.equal((await call("confirm_resume", { platform: "unknown" })).isError, true);
+    assert.equal(
+      (await call("confirm_resume", { platform: "lianjia" })).structuredContent.resumed,
+      true,
+    );
+    assert.deepEqual((await call("browser_status")).structuredContent, {
+      mode: "idle",
+      tabs: [],
+      pauses: [],
+    });
     db.save([
       {
         url: "https://hz.5i5j.com/zufang/101.html",

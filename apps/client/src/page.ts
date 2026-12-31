@@ -70,6 +70,8 @@ export async function inspect(
         );
         const cards = document.querySelectorAll<HTMLElement>(selectors.card);
         if (!cards.length) prompts.push(visibleText(document.body));
+        if ([...prompts, document.title].some((text) => /访问过于频繁|请求过于频繁/.test(text)))
+          return "limited";
         const challenge = [
           'iframe[src*="captcha" i]',
           'iframe[title*="验证"]',
@@ -85,7 +87,7 @@ export async function inspect(
           return "visible";
         if (verification.test(document.title)) return "title";
         prompts.push(document.title);
-        if (prompts.some((text) => /访问过于频繁|访问受限/.test(text))) return "restricted";
+        if (prompts.some((text) => text.includes("访问受限"))) return "restricted";
         if (
           prompts.some((text) => loginPrompt.test(text)) ||
           Array.from(
@@ -205,6 +207,11 @@ export async function inspect(
     result.report.verification = snapshot;
     return result;
   }
+  if (snapshot === "limited")
+    return {
+      report: { platform, state: "rate_limited", message: "原窗口提示访问过于频繁。" },
+      listings: [],
+    };
   if (snapshot === "restricted") return pause("原窗口提示访问受限，请暂停并检查原站。");
   if (login || snapshot === "login") return pause("请在原窗口完成登录后确认。");
   if (detail)
