@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@lucide/solid": "1.96.0",
+    "@lucide/solid": "1.97.0",
     "@rent-sift/platforms": "workspace:*",
     "@rent-sift/rentals": "workspace:*",
     "@solidjs/web": "2.0.6",
