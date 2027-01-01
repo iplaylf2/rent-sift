@@ -174,13 +174,28 @@ execFileSync(
     "--input-type=module",
     "-e",
     `
-  import { Catalog } from "@rent-sift/catalog";
+  import assert from "node:assert/strict";
+  import { Catalog, dataDirectory } from "@rent-sift/catalog";
+  import { browserChannel } from "./browser-channel.js";
   import "./desktop.js";
   using db = new Catalog();
   db.search();
+
+  // Exercise Windows named pipes and Unix sockets without launching Chromium.
+  const action = { verification: "lianjia" };
+  let received;
+  const stop = await browserChannel(dataDirectory()).listen(async message => {
+    received = message;
+  });
+  try {
+    await browserChannel(dataDirectory()).send(action);
+    assert.deepEqual(received, action);
+  } finally {
+    stop();
+  }
 `,
   ],
-  { cwd: unpacked, env },
+  { cwd: unpacked, env, timeout: 15000 },
 );
 const hash = createHash("sha256").update(readFileSync(path)).digest("hex");
 writeFileSync(`${path}.sha256`, `${hash}  ${archive}\n`);

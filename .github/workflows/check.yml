@@ -16,9 +16,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  draft:
-    name: draft (ubuntu-latest)
-    if: github.event.pull_request.draft
+  check:
     runs-on: ubuntu-latest
     steps:
       - &checkout
@@ -30,9 +28,14 @@ jobs:
         with:
           require-lockfile: true
       - run: pnpm check
+      - if: &full ${{ !github.event.pull_request.draft }}
+        run: pnpm browser:install --with-deps --only-shell
+      - if: *full
+        run: pnpm test:browser
 
-  check:
-    if: ${{ !github.event.pull_request.draft }}
+  bundle:
+    needs: check
+    if: *full
     strategy:
       fail-fast: false
       matrix:
@@ -41,9 +44,6 @@ jobs:
     steps:
       - *checkout
       - *setup
-      - run: pnpm check
-      - run: pnpm browser:install --with-deps --only-shell
-      - run: pnpm test:browser
       - run: pnpm bundle
       - if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v7.0.2
