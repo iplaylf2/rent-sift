@@ -47,7 +47,7 @@ export class PageMonitor {
     if (previous === platform) return;
     this.#verification.delete(page);
     if (platform) this.#verification.set(page, platform);
-    if (previous && ![...this.#verification.values()].includes(previous)) {
+    if (previous && !this.#verification.values().some((id) => id === previous)) {
       if (recovered) this.#recovered.set(previous, page);
       this.#signals.set(previous, recovered ? "recovered" : undefined);
     }
@@ -68,15 +68,19 @@ export class PageMonitor {
     throw new Error("当前没有待验证的窗口。");
   }
 
-  // Dialogs can appear or disappear without navigation. Never refresh or collect here.
+  async #observe(page: Page) {
+    const site = platformForOrigin(new URL(page.url()));
+    if (!site || page.isClosed()) return;
+    await this.inspect(page, site, "open").catch(() => {
+      if (!page.isClosed()) console.error(`无法读取${site.name}页面状态。`);
+    });
+  }
+
+  // Dialogs can change without navigation.
   async #monitor(context: BrowserContext) {
     while (!context.isClosed()) {
       await delay(1500, undefined, { ref: false });
-      for (const page of context.pages()) {
-        const site = platformForOrigin(new URL(page.url()));
-        if (!site || page.isClosed()) continue;
-        await this.inspect(page, site, "open").catch(() => undefined);
-      }
+      for (const page of context.pages()) await this.#observe(page);
     }
   }
 
@@ -95,9 +99,7 @@ export class PageMonitor {
       });
       page.on("domcontentloaded", async () => {
         clearRecovery();
-        const site = platformForOrigin(new URL(page.url()));
-        if (!site) return;
-        await this.inspect(page, site, "open").catch(() => undefined);
+        await this.#observe(page);
       });
     };
     for (const page of context.pages()) watch(page);

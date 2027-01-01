@@ -61,11 +61,11 @@ export function browserProfile(directory = dataDirectory(), headless = false) {
         const pending: string[] = [];
         const recovered: string[] = [];
         for (const { id, path } of signals) {
-          if (!existsSync(path)) continue;
           try {
             (readFileSync(path, "utf8") === "recovered" ? recovered : pending).push(id);
-          } catch {
-            // The owner may remove the signal while we read it.
+          } catch (error) {
+            if (!(error instanceof Error && "code" in error && error.code === "ENOENT"))
+              throw error;
           }
         }
         if (!pending.length && !recovered.length) return { platforms: pending, recovered };

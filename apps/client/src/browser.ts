@@ -165,14 +165,12 @@ export class RentalBrowser {
       if (remaining === null) return this.access.limit(platform) ?? handoff(platform);
       if (remaining > 0) {
         const retryAfterSeconds = Math.ceil(remaining / 1000);
-        return (
-          this.access.limit(platform) ?? {
-            platform,
-            state: "busy",
-            retryAfterSeconds,
-            message: `打开过于频繁，请等 ${retryAfterSeconds} 秒。`,
-          }
-        );
+        return {
+          platform,
+          state: "busy",
+          retryAfterSeconds,
+          message: `打开过于频繁，请等 ${retryAfterSeconds} 秒。`,
+        };
       }
 
       const first = context.pages()[0];
@@ -185,7 +183,7 @@ export class RentalBrowser {
         if (mode === "detail") await page.bringToFront();
         // Focusing or creating a tab can yield to a challenge or 429 in another tab.
         const paused = this.access.limit(platform);
-        if (paused || [...this.#monitor.pending.values()].includes(platform)) {
+        if (paused || this.#monitor.pending.values().some((id) => id === platform)) {
           if (!reusable && page.url() === "about:blank") await page.close();
           return paused ?? verificationHold(platform);
         }
@@ -235,8 +233,7 @@ export class RentalBrowser {
       const list = platformFor(url) === site;
       const city =
         list || matchesLoginHome(site, url) || platformForDetail(url) ? site.city(url) : null;
-      const id = this.#tabIds.get(page) ?? ++this.#lastId;
-      this.#tabIds.set(page, id);
+      const id = this.#tabIds.getOrInsertComputed(page, () => ++this.#lastId);
       tabs.push({ ...report, id, list, city });
     }
     return { mode: "active", tabs, pauses: this.access.pauses() };
@@ -262,7 +259,7 @@ export class RentalBrowser {
         await this.#monitor.inspect(page, site, "open");
         continue;
       }
-      if ([...this.#monitor.pending].some(([tab, id]) => tab !== page && id === site.id)) {
+      if (this.#monitor.pending.entries().some(([tab, id]) => tab !== page && id === site.id)) {
         results.push({ report: verificationHold(site.id), listings: [] });
         waiting.add(site.id);
         continue;

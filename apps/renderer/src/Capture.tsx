@@ -21,6 +21,12 @@ type Tab = Status["tabs"][number];
 export function VerificationNotice(props: { check?: () => void; tabs?: Tab[] | undefined }) {
   const [notice, setNotice] = createSignal<Desktop["verification"]["result"]>();
   const [failure, setFailure] = createSignal("");
+  const pending = createMemo(
+    () =>
+      notice()?.platforms.filter(
+        (id) => !props.tabs?.some((tab) => tab.platform === id && tab.verification),
+      ) ?? [],
+  );
   const recovered = () => notice()?.recovered.map(platformName).join("、");
   const focus = handleAction(setFailure, async (platform: string) => {
     setFailure("");
@@ -36,10 +42,7 @@ export function VerificationNotice(props: { check?: () => void; tabs?: Tab[] | u
       setNotice(next);
       if (
         props.tabs?.some((tab) => tab.verification && next.recovered.includes(tab.platform)) ||
-        (!next.external &&
-          next.platforms.some(
-            (id) => !props.tabs?.some((tab) => tab.platform === id && tab.verification),
-          ))
+        (!next.external && pending().length)
       )
         props.check?.();
       if (!next.platforms.length) setFailure("");
@@ -57,25 +60,24 @@ export function VerificationNotice(props: { check?: () => void; tabs?: Tab[] | u
   });
   return (
     <>
-      <Show when={failure() && !notice()?.platforms.length}>
+      <Show when={failure() && !pending().length}>
         <p role="alert">{failure()}</p>
       </Show>
-      <Show when={notice()?.platforms.length}>
+      <Show when={pending().length}>
         <section class="verification" role="alert">
           <ShieldAlert />
           <div>
-            <strong>{notice()?.platforms.map(platformName).join("、")} · 检测到验证提示</strong>
-            <div>{failure() || "请在原站验证，系统会自动检测恢复状态。"}</div>
+            <strong>{pending().map(platformName).join("、")} · 检测到验证提示</strong>
+            <div>{failure() || "请在原站验证，恢复后会自动提示。"}</div>
           </div>
-          <For each={notice()?.platforms}>
+          <For each={pending()}>
             {(platform) => (
               <button
                 type="button"
                 aria-label={`去验证（${platformName(platform)}）`}
                 onClick={() => focus(platform)}
               >
-                去验证{(notice()?.platforms.length ?? 0) > 1 && `（${platformName(platform)}）`}{" "}
-                <ExternalLink />
+                去验证{pending().length > 1 && `（${platformName(platform)}）`} <ExternalLink />
               </button>
             )}
           </For>
@@ -146,9 +148,6 @@ function PlatformRow(props: {
         <strong>
           {state().focus?.verification ? <ShieldAlert /> : <i class={`dot ${site.id}`} />}
           {site.name} · {city()}
-          {state().focus?.verification === "visible" && " · 需要验证"}
-          {state().focus?.verification === "title" && " · 请核对页面"}
-          {state().focus?.verification === "waiting" && " · 等待房源显示"}
         </strong>
         <small
           class={state().pending || props.pause ? "attention" : ""}
@@ -193,7 +192,11 @@ function PlatformRow(props: {
       >
         {(tab) => (
           <button type="button" disabled={props.busy} onClick={() => props.focus(tab())}>
-            {state().pending ? "回到原站" : "查看列表"}
+            {tab().verification === "visible"
+              ? "去验证"
+              : state().pending
+                ? "回到原站"
+                : "查看列表"}
             <ExternalLink />
           </button>
         )}

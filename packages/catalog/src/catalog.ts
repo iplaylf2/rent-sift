@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 
 import { type Listing, listingsByUrl, type Preferences, preferences } from "@rent-sift/rentals";
+import { type } from "arktype";
 
 import { readBrief, tables, writeBrief } from "./brief-store.ts";
 import { type capture, draft } from "./briefs.ts";
@@ -23,6 +24,7 @@ export function dataDirectory() {
 
 type Search = typeof rows.search.infer;
 
+const storedPreferences = type("string.json.parse").to(preferences);
 const schemaVersion = 4;
 const schema = `
   CREATE TABLE access (
@@ -179,7 +181,7 @@ export class Catalog {
 
   getPreferences(): Preferences | null {
     const row = this.#db.prepare("SELECT data FROM preferences WHERE id = 1").get();
-    return row ? preferences.assert(JSON.parse(String(row.data))) : null;
+    return row ? storedPreferences.assert(row.data) : null;
   }
 
   setPreferences(value: Preferences | null, expected: Preferences | null) {
@@ -197,7 +199,6 @@ export class Catalog {
     });
   }
 
-  // A nonzero deadline stays paused until the user confirms, even across restarts.
   blockedUntil(platform: string) {
     const row = this.#db
       .prepare("SELECT blockedUntil FROM access WHERE platform = ?")
@@ -278,7 +279,7 @@ export class Catalog {
       const reportId = writeBrief(this.#db, {
         title,
         summary: `新增 ${added} 套，更新 ${saved - added} 套。`,
-        caveat: "看房时间和入住时间需分别核实。",
+        caveat: "",
         candidates: entries.map(({ url }) => ({ url })),
         capture: { ...stats, saved, added },
       });

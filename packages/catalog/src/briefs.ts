@@ -6,7 +6,7 @@ import { savedListing } from "./report.ts";
 const count = type("number.integer >= 0 & number.safe");
 const text = type(/\S/);
 const amount = type("number >= 0");
-export const terms = type({
+const terms = type({
   "+": "reject",
   "monthlyFee?": amount.describe("每月固定附加费"),
   "brokerFee?": amount.describe("一次性中介费"),
@@ -27,14 +27,14 @@ export const terms = type({
 const submittedTerms = terms.narrow(
   ({ station, destination, route, transfers, rideMinutes, meters }, ctx) => {
     if (meters !== undefined && !station)
-      return ctx.reject({ relativePath: ["station"], message: "挂牌站距需注明上车站 station。" });
+      return ctx.reject({ relativePath: ["station"], message: "挂牌站距需注明上车站。" });
     if (
       (route !== undefined || transfers !== undefined || rideMinutes !== undefined) &&
       (!station || !destination)
     )
       return ctx.reject({
         relativePath: [station ? "destination" : "station"],
-        message: "线路、换乘或乘车时间需注明上车站 station 和目的地 destination。",
+        message: "线路、换乘或乘车时间需注明上车站和目的地。",
       });
     return true;
   },
@@ -43,10 +43,8 @@ const candidate = type({
   "+": "reject",
   url: listing.get("url").describe("房源库中已有的详情链接"),
   reason: text.describe("与具体备选比较，写明差值方向，通勤比较注明目的地"),
-  "terms?": submittedTerms.describe(
-    "金额以元计，未知省略，明确免费填 0。通勤需注明起终点。少数优先约看的房源标记 shortlist",
-  ),
-  "caution?": text.describe("本套特有风险和待核实事项，省略话术"),
+  "terms?": submittedTerms.describe("金额单位为元，未知省略，免费填 0。优先约看标记 shortlist"),
+  "caution?": text.describe("本套特有风险和待核实事项"),
 });
 
 export const draft = type({
@@ -78,26 +76,22 @@ export const heading = type({
   kind: "'analysis' | 'capture'",
   size: count,
 });
-export const content = type({
+const json = type("string.json.parse");
+export const storedContent = type({
   summary: "string",
   caveat: "string",
-  capture: "string | null",
+  capture: json.to(receipt).or("null"),
 });
-export const annotation = type({
+export const storedItem = type({
+  listing: savedListing,
+  "terms?": json.to(terms),
   rent: listing.get("monthlyRent"),
   reason: "string | null",
   caution: "string | null",
 });
 
-const item = annotation.merge({ listing: savedListing, "terms?": terms });
 export const archive = type({
   history: heading.merge({ versions: heading.array() }).array(),
-  report: heading
-    .merge(content)
-    .merge({
-      capture: receipt.or("null"),
-      items: item.array(),
-    })
-    .or("null"),
+  report: heading.merge(storedContent.out).merge({ items: storedItem.out.array() }).or("null"),
 });
 export type Archive = typeof archive.infer;

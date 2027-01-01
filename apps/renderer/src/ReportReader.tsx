@@ -465,22 +465,23 @@ export function ReportReader(
           </For>
         </p>
         <Show when={props.report.capture}>{(stats) => <Receipt data={stats()} />}</Show>
-        <Show
-          when={detailed()}
-          fallback={
+        <Show when={!detailed() && basis()}>
+          {(text) => (
             <p class="basis">
               <Info />
-              {basis()}
+              {text()}
             </p>
-          }
-        >
+          )}
+        </Show>
+        <Show when={detailed()}>
           <details class="method">
             <summary>费用算法、通勤依据与筛选范围</summary>
             <p>
-              月支出为挂牌租金加固定月费。首年总额为 12
-              个月的月支出加中介费，不含押金。签约时需准备首期租金和月费，另加押金和中介费。≥
+              月支出含挂牌租金和固定月费。首年总额为 12
+              个月的月支出加中介费，签约准备为首期月支出加押金和中介费。 ≥
               表示已知费用小计，排序时完整报价优先。
             </p>
+            <p>挂牌站距可能与步行距离不同。直达筛选只计起终点齐全的记录。</p>
             <p>{basis()}</p>
           </details>
         </Show>

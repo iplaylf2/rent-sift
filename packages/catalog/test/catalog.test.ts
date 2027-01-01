@@ -37,7 +37,6 @@ test("stars persist and history tracks price changes in order", () => {
     assert.ok(previous);
     const updated = { ...previous, monthlyRent: 3300, firstSeen: 1, starred: 0 };
     writer.save([updated], 30);
-    assert.equal(updated.firstSeen, 1);
     assert.equal(writer.save([record], 25), 0);
     const report = reader.search({ starred: true, reduced: true });
     assert.equal(report.metrics.reductions, 1);
@@ -214,11 +213,10 @@ test("reports survive upgrades and repricing, link to current favorites and hono
   };
   assert.throws(() => new Catalog(path, { readOnly: true }), /升级/);
   using db = new Catalog(path);
-  const [duplicate] = analysis.candidates;
-  assert.ok(duplicate);
-  for (const extra of [duplicate, { url: listing(3, 3000).url, reason: "未知" }]) {
+  for (const url of [first.url, listing(3, 3000).url]) {
     assert.throws(
-      () => db.publish({ ...analysis, candidates: [...analysis.candidates, extra] }),
+      () =>
+        db.publish({ ...analysis, candidates: [...analysis.candidates, { url, reason: "备选" }] }),
       /重复|不在房源库/,
     );
   }
@@ -310,6 +308,7 @@ test("publication checks each commute before storing a new version", () => {
     station?: string;
     destination?: string;
     transfers?: number;
+    route?: string;
     meters?: number;
   }) =>
     db.publish({
@@ -327,62 +326,18 @@ test("publication checks each commute before storing a new version", () => {
     () => publish({ station: "起点", transfers: 0 }),
     /candidates\[1\]\.terms\.destination/,
   );
+  assert.throws(() => publish({ destination: "终点", route: "直达" }), /terms\.station/);
   assert.equal(db.reports().history.length, 0);
   publish({ station: "起点", meters: 0 });
   publish({ station: "起点", destination: "终点", transfers: 0 });
   assert.equal(db.reports().history[0]?.versions.length, 1);
 });
 
-test("a comparison preserves original charges and cleans up with the candidate", () => {
-  using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-terms-"));
+test("v3 migration rolls back on failure and preserves historical quotes on the next open", () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-upgrade-"));
   const path = join(dir.path, "catalog.sqlite3");
   const home = listing(1, 3200);
   const terms = { monthlyFee: 100, brokerFee: 0, shortlist: true };
-  const analysis = {
-    title: "通勤备选",
-    summary: "先看一套",
-    caveat: "待核",
-    candidates: [
-      {
-        url: home.url,
-        reason: "近地铁",
-        terms,
-      },
-    ],
-  };
-  using db = new Catalog(path);
-  db.save([home]);
-  const id = db.publish(analysis);
-  db.save([{ ...home, monthlyRent: 4000 }]);
-  const item = db.reports(id).report?.items[0];
-  assert.deepEqual(item?.terms, terms);
-  assert.equal(item?.rent, 3200);
-  assert.equal(item?.listing.monthlyRent, 4000);
-  using raw = new DatabaseSync(path);
-  raw.exec(
-    "UPDATE brief_terms SET data=json_set(data,'$.question','旧版文案','$.station','旧站','$.rideMinutes',15)",
-  );
-  raw.exec("PRAGMA user_version=3");
-  using upgraded = new Catalog(path);
-  assert.equal(raw.prepare("PRAGMA user_version").get()?.user_version, 4);
-  assert.equal(
-    raw.prepare("SELECT json_type(data,'$.question') AS field FROM brief_terms").get()?.field,
-    null,
-  );
-  using reader = new Catalog(path, { readOnly: true });
-  assert.deepEqual(reader.reports(id).report?.items[0]?.terms, {
-    ...terms,
-    station: "旧站",
-    rideMinutes: 15,
-  });
-  upgraded.remove(home.url);
-  assert.equal(raw.prepare("SELECT 1 FROM brief_terms").get(), undefined);
-});
-
-test("an interrupted v3 upgrade leaves the version, report and schema intact", () => {
-  using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-upgrade-"));
-  const path = join(dir.path, "catalog.sqlite3");
-  const home = listing(1, 3000);
   {
     using db = new Catalog(path);
     db.save([home]);
@@ -390,14 +345,15 @@ test("an interrupted v3 upgrade leaves the version, report and schema intact", (
       title: "旧版报告",
       summary: "一套",
       caveat: "待核",
-      candidates: [{ url: home.url, reason: "预算内", terms: { deposit: 3000 } }],
+      candidates: [{ url: home.url, reason: "近地铁", terms }],
     });
+    db.save([{ ...home, monthlyRent: 4000 }]);
   }
   using raw = new DatabaseSync(path);
   raw.exec(`
     PRAGMA user_version=3;
     DROP INDEX by_url;
-    UPDATE brief_terms SET data=json_set(data,'$.question','旧版文案');
+    UPDATE brief_terms SET data=json_set(data,'$.question','旧版文案','$.station','旧站','$.rideMinutes',15);
     CREATE TRIGGER interrupt_upgrade BEFORE UPDATE ON brief_terms
       BEGIN SELECT RAISE(ABORT, 'interrupted'); END;
   `);
@@ -408,4 +364,14 @@ test("an interrupted v3 upgrade leaves the version, report and schema intact", (
     raw.prepare("SELECT data ->> 'question' AS text FROM brief_terms").get()?.text,
     "旧版文案",
   );
+
+  raw.exec("DROP TRIGGER interrupt_upgrade");
+  using upgraded = new Catalog(path);
+  using reader = new Catalog(path, { readOnly: true });
+  const item = reader.reports().report?.items[0];
+  assert.deepEqual(item?.terms, { ...terms, station: "旧站", rideMinutes: 15 });
+  assert.equal(item?.rent, 3200);
+  assert.equal(item?.listing.monthlyRent, 4000);
+  upgraded.remove(home.url);
+  assert.equal(raw.prepare("SELECT 1 FROM brief_terms").get(), undefined);
 });

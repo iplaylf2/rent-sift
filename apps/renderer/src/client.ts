@@ -41,17 +41,10 @@ export async function call<K extends keyof Desktop>(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action, params }),
   });
-  const data: unknown = await response.json().catch(() => {
-    throw new Error("无法读取桌面端响应。");
-  });
-  if (!response.ok) {
-    if (data && typeof data === "object" && "message" in data && typeof data.message === "string")
-      throw new Error(data.message);
-    throw new Error("桌面端请求失败。");
-  }
+  if (!response.ok) throw new Error(await response.text());
   const { commands } = await import("@rent-sift/desktop");
   try {
-    return commands[action].result.assert(data);
+    return commands[action].result.assert(await response.json());
   } catch (cause) {
     throw new Error("桌面端返回的数据格式有误。", { cause });
   }

@@ -1,15 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import {
-  annotation,
   type Archive,
-  content,
   type draft,
   heading,
-  receipt,
-  terms,
+  type receipt,
+  storedContent,
+  storedItem,
 } from "./briefs.ts";
-import { savedListing } from "./report.ts";
 
 export const tables = `
   CREATE TABLE IF NOT EXISTS brief (
@@ -105,14 +103,10 @@ export function readBrief(db: DatabaseSync, id: number | undefined, follow: bool
     id === undefined
       ? (snapshots.find((row) => row.kind === "analysis") ?? snapshots[0])
       : snapshots.find((row) => row.id === id);
-  if (!selected) return { history, report: null };
-  const current = follow ? snapshots.find((entry) => entry.series === selected.series) : selected;
-  if (!current) throw new Error("找不到报告的最新版本。");
-  const {
-    summary,
-    caveat,
-    capture: raw,
-  } = content.assert(
+  const current =
+    follow && selected ? snapshots.find((row) => row.series === selected.series) : selected;
+  if (!current) return { history, report: null };
+  const content = storedContent.assert(
     db.prepare("SELECT summary,caveat,capture FROM brief WHERE id=?").get(current.id),
   );
   const items = db
@@ -120,19 +114,8 @@ export function readBrief(db: DatabaseSync, id: number | undefined, follow: bool
       LEFT JOIN brief_terms t USING (briefId,url)
       JOIN current_listing l ON l.url=i.url WHERE i.briefId=? ORDER BY i.position`)
     .all(current.id)
-    .map(({ rent, reason, caution, terms: rawTerms, ...row }) => ({
-      ...annotation.assert({ rent, reason, caution }),
-      ...(typeof rawTerms === "string" ? { terms: terms.assert(JSON.parse(rawTerms)) } : {}),
-      listing: savedListing.assert(row),
-    }));
-  return {
-    history,
-    report: {
-      ...current,
-      summary,
-      caveat,
-      capture: raw ? receipt.assert(JSON.parse(raw)) : null,
-      items,
-    },
-  };
+    .map(({ rent, reason, caution, terms, ...listing }) =>
+      storedItem.assert({ listing, rent, reason, caution, ...(terms === null ? {} : { terms }) }),
+    );
+  return { history, report: { ...current, ...content, items } };
 }

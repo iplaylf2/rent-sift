@@ -122,7 +122,11 @@ export async function openDesktop(
           : error instanceof Error
             ? error.message
             : "操作失败。";
-      return route.fulfill({ status: 400, json: { message } });
+      return route.fulfill({
+        status: 400,
+        contentType: "text/plain; charset=utf-8",
+        body: message,
+      });
     }
     return route.fulfill({ json: result });
   });

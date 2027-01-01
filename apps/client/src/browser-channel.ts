@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import { join, win32 } from "node:path";
 
@@ -54,20 +55,17 @@ export function browserChannel(root: string) {
       };
     },
 
-    send(action: Action) {
+    async send(action: Action) {
+      let path = socket;
+      if (windows) {
+        const id = await readFile(marker, "utf8").catch((cause: unknown) => {
+          throw new Error(unavailable, { cause });
+        });
+        if (!/^[\da-f-]{36}$/.test(id)) throw new Error(unavailable);
+        path = pipe(id);
+      }
       return new Promise<void>((resolve, reject) => {
         const fail = () => reject(new Error(unavailable));
-        let path = socket;
-        if (windows) {
-          try {
-            const id = readFileSync(marker, "utf8").trim();
-            if (!/^[\da-f-]{36}$/.test(id)) throw new Error(unavailable);
-            path = pipe(id);
-          } catch {
-            fail();
-            return;
-          }
-        }
         const req = request(
           {
             socketPath: path,

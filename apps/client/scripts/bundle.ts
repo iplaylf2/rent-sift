@@ -140,12 +140,11 @@ execFileSync("tar", ["-xf", path, "-C", check.path]);
 const unpacked = join(check.path, name);
 const env = { ...process.env, RENT_SIFT_DATA_DIR: join(check.path, "data") };
 execFileSync(join(unpacked, node), [join(unpacked, "setup.js"), "--config-only"]);
-const config = type({
-  mcpServers: { "rent-sift": { command: "string", args: "string[]" } },
-}).assert(JSON.parse(readFileSync(join(unpacked, "rent-sift.mcp.json"), "utf8")));
-const { command, args } = config.mcpServers["rent-sift"];
-assert.equal(command, realpathSync(join(unpacked, node)));
-assert.deepEqual(args, [realpathSync(join(unpacked, "main.js"))]);
+const command = realpathSync(join(unpacked, node));
+const args = [realpathSync(join(unpacked, "main.js"))];
+assert.deepEqual(JSON.parse(readFileSync(join(unpacked, "rent-sift.mcp.json"), "utf8")), {
+  mcpServers: { "rent-sift": { command, args } },
+});
 const response = execFileSync(command, args, {
   cwd: unpacked,
   env,

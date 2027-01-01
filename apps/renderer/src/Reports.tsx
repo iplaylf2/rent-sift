@@ -35,9 +35,7 @@ export class ReportSession {
   positions = new Map<number, Reading>();
 
   position(id: number) {
-    const current = this.positions.get(id) ?? {};
-    this.positions.set(id, current);
-    return current;
+    return this.positions.getOrInsert(id, {});
   }
 }
 

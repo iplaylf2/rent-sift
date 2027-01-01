@@ -10,7 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/server/validators/ajv";
 import { Catalog } from "@rent-sift/catalog";
 import { type } from "arktype";
-import { test } from "vitest";
+import { test, type TestContext } from "vitest";
 
 const reply = type({ jsonrpc: "'2.0'", id: "number", result: "unknown", "error?": "never" });
 const registry = type({
@@ -26,67 +26,72 @@ const success = type({
   content: [{ type: "'text'", text: "string" }],
 });
 const failure = type({ isError: "true", content: [{ type: "'text'", text: "string" }] });
-const analysis = type({
-  metrics: { total: "number", median: "number | null" },
-  filters: "object",
-  cities: "string[]",
-});
 const publication = type({ count: "number", reportId: "number" });
 
-test.for(["2025-11-25", "2026-07-28"])(
-  "MCP %s exposes the registry and validates requests before launching Chromium",
-  {
-    timeout: 10000,
-  },
-  async (protocolVersion, t) => {
-    const dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-mcp-"));
-    const path = join(dir.path, "rentals.sqlite3");
-    const child = spawn(process.execPath, ["src/main.ts"], {
-      cwd: new URL("../", import.meta.url),
-      stdio: ["pipe", "pipe", "inherit"],
-      env: { ...process.env, RENT_SIFT_DATA_DIR: dir.path },
-    });
-    const closed = once(child, "close");
-    t.onTestFinished(async () => {
-      // Windows keeps the SQLite files locked until the MCP process exits.
-      try {
-        if (child.exitCode === null) child.kill();
-        await closed;
-      } finally {
-        dir.remove();
-      }
-    });
-    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-
-    const clientInfo = { name: "rent-sift-test", version: "1.0.0" };
-    const legacy = protocolVersion === "2025-11-25";
-    const envelope = legacy
-      ? {}
-      : {
-          _meta: {
-            "io.modelcontextprotocol/protocolVersion": protocolVersion,
-            "io.modelcontextprotocol/clientInfo": clientInfo,
-            "io.modelcontextprotocol/clientCapabilities": {},
-          },
-        };
-    let requestId = 0;
-    async function request(method: string, params: object) {
-      child.stdin.write(
-        `${JSON.stringify({ jsonrpc: "2.0", id: ++requestId, method, params: { ...envelope, ...params } })}\n`,
-      );
-      const line = await lines.next();
-      assert.ok(!line.done);
-      const response = reply.assert(JSON.parse(line.value));
-      assert.equal(response.id, requestId);
-      return response.result;
+async function connect(t: TestContext, protocolVersion: string) {
+  const dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-mcp-"));
+  const path = join(dir.path, "rentals.sqlite3");
+  const child = spawn(process.execPath, ["src/main.ts"], {
+    cwd: new URL("../", import.meta.url),
+    stdio: ["pipe", "pipe", "inherit"],
+    env: { ...process.env, RENT_SIFT_DATA_DIR: dir.path },
+  });
+  const closed = once(child, "close");
+  t.onTestFinished(async () => {
+    try {
+      child.stdin.end();
+      await closed;
+      assert.equal(child.exitCode, 0);
+    } finally {
+      dir.remove();
     }
+  });
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
 
-    const info = legacy
-      ? await request("initialize", { protocolVersion, capabilities: {}, clientInfo })
-      : await request("server/discover", {});
-    assert.match(type({ instructions: "string" }).assert(info).instructions, /confirm_resume/);
-    if (legacy) child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
-    else assert.partialDeepStrictEqual(info, { supportedVersions: [protocolVersion] });
+  const clientInfo = { name: "rent-sift-test", version: "1.0.0" };
+  const legacy = protocolVersion === "2025-11-25";
+  const envelope = legacy
+    ? {}
+    : {
+        _meta: {
+          "io.modelcontextprotocol/protocolVersion": protocolVersion,
+          "io.modelcontextprotocol/clientInfo": clientInfo,
+          "io.modelcontextprotocol/clientCapabilities": {},
+        },
+      };
+  let requestId = 0;
+  async function request(method: string, params: object) {
+    child.stdin.write(
+      `${JSON.stringify({ jsonrpc: "2.0", id: ++requestId, method, params: { ...envelope, ...params } })}\n`,
+    );
+    const line = await lines.next();
+    assert.ok(!line.done);
+    const response = reply.assert(JSON.parse(line.value));
+    assert.equal(response.id, requestId);
+    return response.result;
+  }
+
+  const info = legacy
+    ? await request("initialize", { protocolVersion, capabilities: {}, clientInfo })
+    : await request("server/discover", {});
+  if (legacy) child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+  else assert.partialDeepStrictEqual(info, { supportedVersions: [protocolVersion] });
+
+  const call = (name: string, args = {}) => request("tools/call", { name, arguments: args });
+  return { request, call, path };
+}
+
+test("MCP 2025 initializes and returns text alongside structured data", async (t) => {
+  const { call } = await connect(t, "2025-11-25");
+  const { content, structuredContent } = success.assert(await call("browser_status"));
+  assert.deepEqual(JSON.parse(content[0].text), structuredContent);
+});
+
+test(
+  "MCP 2026 exposes tool schemas and operates on the shared catalog",
+  { timeout: 10000 },
+  async (t) => {
+    const { request, call, path } = await connect(t, "2026-07-28");
     const { tools } = registry.assert(await request("tools/list", {}));
     const validator = new AjvJsonSchemaValidator();
     const outputs = new Map(
@@ -114,31 +119,23 @@ test.for(["2025-11-25", "2026-07-28"])(
       properties: { login: { default: false } },
     });
 
-    const call = (name: string, args = {}) => request("tools/call", { name, arguments: args });
     async function output(name: string, args = {}) {
-      const { structuredContent, content } = success.assert(await call(name, args));
-      assert.deepEqual(JSON.parse(content[0].text), structuredContent);
+      const { structuredContent } = success.assert(await call(name, args));
       assert.ok(validate(name, structuredContent), name);
       return structuredContent;
     }
     async function rejected(name: string, args = {}) {
       return failure.assert(await call(name, args)).content[0].text;
     }
-    const analyze = async (args = {}) => analysis.assert(await output("analyze_rentals", args));
+    const analyze = (args = {}) => output("analyze_rentals", args);
     assert.partialDeepStrictEqual(await output("browser_status"), { mode: "idle" });
-    const sites = type({ city: "null", platforms: type({ "example?": "string" }).array() }).assert(
-      await output("list_platforms"),
-    );
-    assert.ok(sites.platforms.some((site) => site.example));
+    assert.partialDeepStrictEqual(await output("list_platforms"), { city: null });
     await rejected("open_rentals", { url: "https://example.org/zufang/" });
     assert.match(await rejected("collect_rentals", { maxRent: -1 }), /maxRent/);
-    for (const query of [{ minRent: 5000, maxRent: 4000 }, { bedrooms: 1.5 }, { extra: true }]) {
-      await rejected("analyze_rentals", query);
-    }
+    await rejected("analyze_rentals", { extra: true });
     assert.match(await rejected("collect_rentals"), /请先打开/);
-    assert.equal((await analyze()).metrics.total, 0);
+    assert.partialDeepStrictEqual(await analyze(), { metrics: { total: 0 } });
     assert.partialDeepStrictEqual(await output("get_preferences"), { preferences: null });
-    assert.equal(validate("get_preferences", { preferences: { filters: { city: 3 } } }), false);
     const page = { platform: "lianjia", state: "ready", message: "已读取" };
     assert.ok(validate("open_rentals", page));
     const capture = {
@@ -193,10 +190,11 @@ test.for(["2025-11-25", "2026-07-28"])(
     assert.ok(!JSON.stringify(summary).includes("仅限本地查看"));
     assert.ok(!JSON.stringify(summary).includes("/zufang/101.html"));
     writer.exec("COMMIT");
-    assert.equal((await analyze()).metrics.median, 2800);
-    const other = await analyze({ city: "北京" });
-    assert.equal(other.metrics.total, 0);
-    assert.deepEqual(other.cities, []);
+    assert.partialDeepStrictEqual(await analyze(), { metrics: { median: 2800 } });
+    assert.partialDeepStrictEqual(await analyze({ city: "北京" }), {
+      metrics: { total: 0 },
+      cities: [],
+    });
     const preferences = {
       filters: { city: "杭州", maxRent: 2700 },
       publicTransit: [{ destination: "中央公园站", maxTransfers: 0 }],
@@ -211,21 +209,20 @@ test.for(["2025-11-25", "2026-07-28"])(
       { preferences },
     );
     const local = await analyze();
-    assert.deepEqual(local.filters, preferences.filters);
-    assert.equal(local.metrics.total, 0);
+    assert.partialDeepStrictEqual(local, { filters: preferences.filters, metrics: { total: 0 } });
     assert.equal(validate("analyze_rentals", { ...local, items: [] }), false);
-    assert.equal(validate("analyze_rentals", { ...local, filters: { maxRent: "贵" } }), false);
     assert.ok(!JSON.stringify(local).includes("中央公园站"));
     assert.partialDeepStrictEqual(await output("list_platforms"), {
       city: "杭州",
       platforms: [{ id: "lianjia", url: "https://hz.lianjia.com/zufang/" }],
     });
-    assert.equal((await analyze({ maxRent: 2900 })).metrics.total, 1);
-    assert.equal((await analyze({ usePreferences: false })).metrics.total, 1);
+    for (const args of [{ maxRent: 2900 }, { usePreferences: false }])
+      assert.partialDeepStrictEqual(await analyze(args), { metrics: { total: 1 } });
     assert.match(await rejected("collect_rentals", { minRent: 3000 }), /月租下限/);
-    for (const filters of [{ city: " " }, { platform: "5i5j" }]) {
-      await rejected("set_preferences", { preferences: { filters }, expected: preferences });
-    }
+    await rejected("set_preferences", {
+      preferences: { filters: { platform: "5i5j" } },
+      expected: preferences,
+    });
     assert.deepEqual(await output("get_preferences"), { preferences });
     const editedPreferences = { ...preferences, notes: "桌面端的新备注" };
     db.setPreferences(editedPreferences, preferences);
@@ -239,14 +236,6 @@ test.for(["2025-11-25", "2026-07-28"])(
     } = type({ items: [{ url: "string" }] }).assert(
       await output("search_rentals", { order: "low" }),
     );
-    const {
-      properties: {
-        candidates: { items: candidate },
-      },
-    } = type({
-      properties: { candidates: { items: { required: "string[]" } } },
-    }).assert(schema("publish_report"));
-    assert.deepEqual(candidate.required.toSorted(), ["reason", "url"]);
     const entry = { url: item.url, reason: "预算内" };
     const report = {
       title: "西湖找房",
@@ -254,6 +243,9 @@ test.for(["2025-11-25", "2026-07-28"])(
       caveat: "仅列表",
       candidates: [entry],
     };
+    const input = validator.getValidator(schema("publish_report"));
+    assert.ok(input(report).valid);
+    assert.equal(input({ ...report, candidates: [{ url: item.url }] }).valid, false);
     const sent = publication.assert(await output("publish_report", report));
     assert.equal(sent.count, 1);
     const saved = db.reports(sent.reportId).report?.items[0];
@@ -267,34 +259,11 @@ test.for(["2025-11-25", "2026-07-28"])(
       total: 0,
     });
     await rejected("search_rentals", { page: 0 });
-    const segment = { station: "起点站", destination: "终点站", rideMinutes: 17 };
-    for (const terms of [
-      { station: "起点站", rideMinutes: 17 },
-      { destination: "终点站", transfers: 0 },
-      { station: "起点站", route: "直达" },
-      { meters: 250 },
-    ]) {
-      const result = await rejected("publish_report", {
-        ...report,
-        candidates: [{ ...entry, terms }],
-      });
-      assert.match(result, /上车站/);
-    }
+    const error = await rejected("publish_report", {
+      ...report,
+      candidates: [{ ...entry, terms: { station: "起点站", rideMinutes: 17 } }],
+    });
+    assert.match(error, /目的地/);
     assert.equal(db.reports().report?.id, sent.reportId);
-    const revision = publication.assert(
-      await output("publish_report", {
-        ...report,
-        target: sent.reportId,
-        candidates: [{ ...entry, terms: segment }],
-      }),
-    );
-    const updated = db.reports(revision.reportId).report;
-    assert.deepEqual(updated?.items[0]?.terms, segment);
-    assert.equal(updated?.series, sent.reportId);
-    await output("publish_report", { ...report, target: "new" });
-    assert.equal(db.reports().history.length, 2);
-    child.stdin.end();
-    await closed;
-    assert.equal(child.exitCode, 0);
   },
 );

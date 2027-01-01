@@ -36,9 +36,11 @@ export class PlatformAccess {
   confirm(platform: string) {
     const db = this.#catalog();
     const pending = this.#unsaved.get(platform);
-    if (pending) db.pause(platform, pending);
+    if (pending) {
+      db.pause(platform, pending);
+      this.#unsaved.delete(platform);
+    }
     db.confirmResume(platform, Date.now());
-    this.#unsaved.delete(platform);
   }
 
   limit(platform: string, db = this.#catalog()): PageReport | undefined {

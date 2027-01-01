@@ -38,7 +38,7 @@ export function importListings(db: Catalog, text: string, preview: boolean) {
   const unique = new Map<string, typeof snapshot.infer>();
   for (const [index, item] of listings.entries()) {
     if (!sharedListing.allows(item)) throw new Error(`第 ${index + 1} 套房源的链接或字段无效。`);
-    if (!unique.has(item.url)) unique.set(item.url, item);
+    unique.getOrInsert(item.url, item);
   }
   const added = db.importSnapshots(unique, preview);
   return { added, skipped: listings.length - added, sample: unique.values().take(3).toArray() };
