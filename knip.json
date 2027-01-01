@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/knip/schema.json",
+  "includeEntryExports": true,
+  "workspaces": {
+    "apps/client": {
+      "entry": ["src/{desktop,main,setup}.ts!"],
+      "project": ["src/**/*.ts!", "{scripts,test}/**/*.ts"]
+    },
+    "apps/renderer": {
+      "entry": ["index.html!"]
+    }
+  },
+  "includeSubpathExports": true
+}

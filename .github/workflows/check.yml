@@ -1,0 +1,54 @@
+name: Check
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - &checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - &setup
+        uses: pnpm/setup@v3.2.0
+        with:
+          require-lockfile: true
+      - run: pnpm check
+      - if: &full ${{ !github.event.pull_request.draft }}
+        run: pnpm browser:install --with-deps --only-shell
+      - if: *full
+        run: pnpm test:browser
+
+  bundle:
+    needs: check
+    if: *full
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - *checkout
+      - *setup
+      - run: pnpm bundle
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: rent-sift-${{ matrix.os }}
+          path: dist/rent-sift-*
+          if-no-files-found: error
+          compression-level: 0

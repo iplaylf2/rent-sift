@@ -1,0 +1,14 @@
+{
+  "name": "@rent-sift/catalog",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/catalog.ts",
+    "./briefs": "./src/briefs.ts",
+    "./report": "./src/report.ts"
+  },
+  "dependencies": {
+    "@rent-sift/rentals": "workspace:*",
+    "arktype": "3.0.11"
+  }
+}

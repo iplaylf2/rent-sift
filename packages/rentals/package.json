@@ -1,0 +1,13 @@
+{
+  "name": "@rent-sift/rentals",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/listings.ts",
+    "./share": "./src/share.ts",
+    "./text": "./src/text.ts"
+  },
+  "dependencies": {
+    "arktype": "3.0.11"
+  }
+}

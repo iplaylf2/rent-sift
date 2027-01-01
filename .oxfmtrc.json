@@ -1,0 +1,7 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 100,
+  "sortImports": { "internalPattern": ["^@rent-sift/"], "sortSideEffects": false },
+  "sortPackageJson": true,
+  "ignorePatterns": ["pnpm-lock.yaml"]
+}

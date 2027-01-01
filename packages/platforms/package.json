@@ -1,0 +1,14 @@
+{
+  "name": "@rent-sift/platforms",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/platforms.ts",
+    "./browser": "./src/browser.ts",
+    "./listings": "./src/listings.ts"
+  },
+  "dependencies": {
+    "@rent-sift/rentals": "workspace:*",
+    "arktype": "3.0.11"
+  }
+}

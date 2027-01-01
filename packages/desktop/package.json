@@ -1,0 +1,14 @@
+{
+  "name": "@rent-sift/desktop",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/commands.ts"
+  },
+  "dependencies": {
+    "@rent-sift/catalog": "workspace:*",
+    "@rent-sift/platforms": "workspace:*",
+    "@rent-sift/rentals": "workspace:*",
+    "arktype": "3.0.11"
+  }
+}

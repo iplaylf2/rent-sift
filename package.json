@@ -1,0 +1,48 @@
+{
+  "name": "rent-sift",
+  "private": true,
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "scripts": {
+    "check": "pnpm run --no-bail \"/^check:/\"",
+    "check:format": "oxfmt --check",
+    "check:lint": "oxlint --deny-warnings --format=agent",
+    "check:deps": "depcruise --config .dependency-cruiser.ts apps packages",
+    "check:unused": "knip --no-progress",
+    "check:unused:strict": "knip --no-progress --strict",
+    "check:types": "pnpm -r --no-bail --parallel --include-workspace-root exec tsc --noEmit",
+    "check:unit": "pnpm test",
+    "format": "oxfmt",
+    "lint": "pnpm check:lint",
+    "lint:fix": "oxlint --fix --format=agent",
+    "fix": "pnpm lint:fix && pnpm format",
+    "typecheck": "pnpm check:types",
+    "test": "vitest run --project unit",
+    "test:watch": "vitest --project unit",
+    "test:browser": "vitest run --project integration",
+    "build": "pnpm --filter \"@rent-sift/renderer^...\" --parallel exec tsc --noEmit && vite build apps/renderer",
+    "browser:install": "pnpm --filter @rent-sift/client exec patchright install chromium",
+    "desktop": "pnpm build && node --env-file-if-exists=.env.local apps/client/src/desktop.ts",
+    "bundle": "node apps/client/scripts/bundle.ts",
+    "mcp": "node --env-file-if-exists=.env.local apps/client/src/main.ts"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "dependency-cruiser": "18.9.1",
+    "knip": "6.59.0",
+    "oxfmt": "0.85.0",
+    "oxlint": "1.100.0",
+    "oxlint-tsgolint": "7.1.2000",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "26.15.1",
+      "onFail": "download"
+    }
+  },
+  "packageManager": "pnpm@12.31.0"
+}
