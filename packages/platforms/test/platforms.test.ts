@@ -52,8 +52,9 @@ test("subway lists accept regular rental details and keep non-monthly prices unk
   const page = new URL("https://bj.lianjia.com/ditiezufang/li123/pg2/");
   const site = platformFor(page);
   assert.ok(site);
-  const read = listingReader(site, page);
-  assert.ok(read);
+  const reader = listingReader(site, page);
+  assert.ok(reader);
+  const { read } = reader;
   const card = {
     title: "  整租  两居 ",
     href: "/zufang/BJ100.html?ref=ad#map",

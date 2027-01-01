@@ -1,11 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 
-import {
-  type Platform,
-  platformFor,
-  platformForLogin,
-  platformForOrigin,
-} from "@rent-sift/platforms";
+import { type Platform, platformForOrigin } from "@rent-sift/platforms";
 import type { BrowserContext, Page } from "patchright";
 
 import type { PlatformAccess } from "./access.ts";
@@ -110,17 +105,22 @@ export class PageMonitor {
       const navigation = request.isNavigationRequest();
       if (!navigation && (status !== 429 || !["fetch", "xhr"].includes(request.resourceType())))
         return;
-      if (request.serviceWorker() || response.frame().parentFrame()) return;
+      if (request.serviceWorker()) return;
 
-      const page = response.frame().page();
+      const frame = response.frame();
+      const page = frame.page();
+      const mainNavigation = navigation && frame === page.mainFrame();
       if (status === 429) {
-        const url = new URL(response.url());
-        const site = platformFor(url) ?? platformForLogin(url) ?? siteOf(page);
-        if (site && (navigation || site.host.test(url.hostname))) {
+        // Only a top-level redirect can inherit the requested platform.
+        const source = platformForOrigin(new URL(response.url()));
+        const site = mainNavigation
+          ? (source ?? siteOf(page))
+          : platformForOrigin(new URL(page.url()));
+        if (site && (mainNavigation || source === site)) {
           this.#access.pause(site.id, response.headers()["retry-after"]);
         }
       }
-      if (!navigation) return;
+      if (!mainNavigation) return;
       if ([401, 403, 429].includes(status)) this.#denied.add(page);
       else if (response.ok()) this.#denied.delete(page);
     });
@@ -140,11 +140,7 @@ export class PageMonitor {
     if (limit) return { report: limit, listings: [] };
     if (denied && result.report.state === "ready")
       return { report: handoff(site.id, "原站拒绝访问，请检查原窗口。"), listings: [] };
-    if (
-      checking &&
-      (result.report.state === "ready" || result.report.state === "unrecognized") &&
-      !page.isClosed()
-    )
+    if (checking && result.report.state === "ready" && !page.isClosed())
       this.#track(page, undefined, true);
     return result;
   }

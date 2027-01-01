@@ -15,9 +15,14 @@ function monthlyRent(price: string) {
 export function listingReader(site: Platform, page: URL) {
   if (!matchesList(site, page)) return undefined;
   const city = site.city(page);
-  return (card: Card): Listing | undefined => {
-    const detail = URL.parse(card.href, page);
+  function detailUrl(href: string) {
+    const detail = URL.parse(href, page);
     if (detail?.origin !== page.origin || platformForDetail(detail) !== site) return undefined;
+    return detail.origin + detail.pathname;
+  }
+  function read(card: Card): Listing | undefined {
+    const url = detailUrl(card.href);
+    if (!url) return undefined;
     const title = card.title.replace(/\s+/g, " ").trim();
     if (!title) return undefined;
     const details = card.details.replace(/\s+/g, " ").trim();
@@ -30,7 +35,8 @@ export function listingReader(site: Platform, page: URL) {
       rentalType: rentalType(text),
       bedrooms: bedroomCount(text),
       platform: site.id,
-      url: detail.origin + detail.pathname,
+      url,
     };
-  };
+  }
+  return { detailUrl, read };
 }

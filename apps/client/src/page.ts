@@ -26,6 +26,15 @@ export async function waitForVisible(locator: Locator, timeout: number) {
   }
 }
 
+function verificationPrompt(platform: string, kind: NonNullable<PageReport["verification"]>) {
+  const message = {
+    visible: "原窗口显示验证提示，请在原站处理。",
+    title: "页面标题提示验证，未看到验证控件。",
+    waiting: "等待原窗口显示房源。",
+  };
+  return { report: { ...handoff(platform, message[kind]), verification: kind }, listings: [] };
+}
+
 // Check the page and read its cards in the same document, including for same-URL overlays.
 export async function inspect(
   page: Page,
@@ -36,7 +45,7 @@ export async function inspect(
   const url = new URL(page.url());
   const platform = site.id;
   const pause = (message?: string) => ({ report: handoff(platform, message), listings: [] });
-  const read = listingReader(site, url);
+  const reader = listingReader(site, url);
   const detail = platformForDetail(url) === site;
   const login = platformForLogin(url) === site;
   const home = matchesLoginHome(site, url);
@@ -61,13 +70,38 @@ export async function inspect(
         const verification =
           /人机验证|安全验证|访问验证|滑动验证|请完成验证|安全校验|安全检测|校验浏览器环境|captcha|security check/i;
         const loginPrompt = /请先登录|登录后查看|扫码登录|短信登录|验证码登录|密码登录/;
-        const prompts = Array.from(
-          document.querySelectorAll<HTMLElement>(
-            'dialog, [role="dialog"], h1, h2, [aria-modal="true"], [class*="verify" i], [class*="modal" i], [class*="login" i]',
-          ),
-          visibleText,
-        );
         const cards = document.querySelectorAll<HTMLElement>(selectors.card);
+        const notices = [
+          "dialog",
+          "h1",
+          "h2",
+          '[aria-modal="true"]',
+          '[role="dialog"]',
+          '[role="alertdialog"]',
+          '[role="alert"]',
+          '[role="status"]',
+          '[aria-live="assertive"]',
+          '[aria-live="polite"]',
+          '[class*="verify" i]',
+          '[class*="modal" i]',
+          '[class*="login" i]',
+        ];
+        // A live region may wrap both a notice and the previous results.
+        function noticeText(node: HTMLElement): string {
+          if (node.closest(selectors.card) || !visible(node)) return "";
+          if (!node.querySelector(selectors.card)) return node.innerText;
+          return Array.from(node.childNodes, (child) =>
+            child instanceof HTMLElement
+              ? noticeText(child)
+              : child instanceof Text
+                ? child.data
+                : "",
+          ).join("");
+        }
+        const prompts = Array.from(
+          document.querySelectorAll<HTMLElement>(notices.join(",")),
+          noticeText,
+        );
         if (!cards.length) prompts.push(visibleText(document.body));
         if ([...prompts, document.title].some((text) => /访问过于频繁|请求过于频繁/.test(text)))
           return "limited";
@@ -108,6 +142,7 @@ export async function inspect(
           if (kind !== "list") return "waiting";
         }
         if (recovering || intent === "collect") {
+          const links = [];
           const rows = [];
           for (const card of cards) {
             if (!visible(card)) continue;
@@ -115,9 +150,13 @@ export async function inspect(
             if (!link) continue;
             const title = visibleText(link).trim();
             if (!title) continue;
-            if (intent !== "collect") return "ready";
+            const href = link.getAttribute("href") ?? "";
+            if (intent !== "collect") {
+              links.push(href);
+              continue;
+            }
             rows.push({
-              href: link.getAttribute("href") ?? "",
+              href,
               title,
               price: visibleText(card.querySelector(selectors.price)),
               details: Array.from(
@@ -126,7 +165,7 @@ export async function inspect(
               ).join(" "),
             });
           }
-          return recovering && !rows.length ? "waiting" : rows;
+          return intent === "collect" ? rows : { links };
         }
 
         function isLogin(node: HTMLElement) {
@@ -175,12 +214,12 @@ export async function inspect(
       },
       {
         selectors: site.selectors,
-        intent: read || home ? action : "open",
+        intent: reader || home ? action : "open",
         recovering: checkRecovery,
-        kind: detail ? "detail" : read ? "list" : "other",
+        kind: detail ? "detail" : reader ? "list" : "other",
         expectedUrl: url.href,
         entry:
-          action === "status" && read
+          action === "status" && reader
             ? (site.login.listEntry ?? site.login.entry)
             : site.login.entry,
       },
@@ -196,16 +235,8 @@ export async function inspect(
       listings: [],
     };
   if (!snapshot || page.url() !== url.href) return pause();
-  if (snapshot === "visible" || snapshot === "title" || snapshot === "waiting") {
-    const message = {
-      visible: "原窗口显示验证提示，请在原站处理。",
-      title: "页面标题提示验证，未看到验证控件。",
-      waiting: "等待原窗口显示房源。",
-    };
-    const result = pause(message[snapshot]);
-    result.report.verification = snapshot;
-    return result;
-  }
+  if (snapshot === "visible" || snapshot === "title" || snapshot === "waiting")
+    return verificationPrompt(platform, snapshot);
   if (snapshot === "limited")
     return {
       report: { platform, state: "rate_limited", message: "原窗口提示访问过于频繁。" },
@@ -215,7 +246,7 @@ export async function inspect(
   if (login || snapshot === "login") return pause("请在原窗口完成登录后确认。");
   if (detail)
     return { report: { platform, state: "ready", message: "已打开房源详情。" }, listings: [] };
-  if (!read && !home) return pause();
+  if (!reader && !home) return pause();
   if (snapshot === "clipped") return pause("请拉宽原窗口后手动点击「登录」。");
   if (snapshot === "clicked" || snapshot === "manual") {
     const opened =
@@ -227,17 +258,20 @@ export async function inspect(
         : "未检测到登录弹窗，请在原窗口检查是否已登录。",
     );
   }
-  if (typeof snapshot === "string") {
+  if (!Array.isArray(snapshot)) {
+    if (typeof snapshot === "object" && (!reader || !snapshot.links.some(reader.detailUrl)))
+      return verificationPrompt(platform, "waiting");
     const report: PageReport = {
       platform,
       state: "ready",
-      message: read ? "已打开列表。" : "已打开平台首页。",
+      message: reader ? "已打开列表。" : "已打开平台首页。",
     };
-    if (snapshot !== "ready") report.account = snapshot;
+    if (snapshot === "signedIn" || snapshot === "signedOut") report.account = snapshot;
     return { report, listings: [] };
   }
-  if (!read) return pause();
-  const listings = snapshot.map(read).filter((item) => item !== undefined);
+  if (!reader) return pause();
+  const listings = snapshot.map(reader.read).filter((item) => item !== undefined);
+  if (checkRecovery && !listings.length) return verificationPrompt(platform, "waiting");
   const report: PageReport = listings.length
     ? { platform, state: "ready", message: "已读取" }
     : { platform, state: "unrecognized", message: "未识别到房源，请检查列表。" };

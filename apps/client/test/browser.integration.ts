@@ -93,6 +93,41 @@ test("blocked lists produce no receipt, successful lists can have zero matches",
   assert.deepEqual(requests, [lianjia]);
 });
 
+for (const [message, state] of [
+  ["访问过于频繁，请稍后再试", "rate_limited"],
+  ["请完成安全验证", "needs_human"],
+] as const) {
+  test(`a visible alert over existing cards stops collection with ${state}`, async (t) => {
+    const { client, db, requests } = session(t, (route) =>
+      route.fulfill(html(card + `<div role="alert">${message}</div>`)),
+    );
+    const opened = await client.open(lianjia);
+    const result = await client.collect({}, { save: true });
+    assert.equal(opened.state, state);
+    assert.equal(result.reportId, null);
+    assert.equal(db.search().metrics.total, 0);
+    if (state === "rate_limited") assert.ok(db.blockedUntil("lianjia") > Date.now());
+    else assert.deepEqual(client.verification().platforms, ["lianjia"]);
+    assert.deepEqual(requests, [lianjia]);
+  });
+}
+
+test("live regions distinguish visible notices from rental content and hidden alerts", async (t) => {
+  const content = card.replace("朝阳", '<span role="status">门禁安全验证</span>');
+  const { client, pageAt } = session(t, (route) =>
+    route.fulfill(
+      html(`<div hidden role="alert">访问过于频繁</div>
+      <main aria-live="polite">${content}</main>`),
+    ),
+  );
+  assert.equal((await client.open(lianjia)).state, "ready");
+  assert.equal((await client.collect({})).matched, 1);
+  await pageAt().setContent(card + '<div role="status">安全验证</div>');
+  assert.equal((await client.status()).tabs[0]?.verification, "visible");
+  await pageAt().setContent(`<main aria-live="assertive">${content}<p>请求过于频繁</p></main>`);
+  assert.equal((await client.status()).tabs[0]?.state, "rate_limited");
+});
+
 test("a title alone prompts a check without asserting a visible challenge", async (t) => {
   const { client, pageAt, requests } = session(t, (route) =>
     route.fulfill(html(`<title>CAPTCHA</title>${card}`)),
@@ -141,6 +176,27 @@ test("recovery requires visible rentals in every challenged tab without a reques
   assert.deepEqual(requests, [lianjia, lianjia + "BJ100.html"]);
   assert.equal((await client.collect({})).matched, 1);
   assert.deepEqual(client.verification().recovered, []);
+});
+
+test("a placeholder cannot release another list before a valid rental returns", async (t) => {
+  const { client, newPage, requests } = session(t, (route) =>
+    route.fulfill(html(route.request().url() === lianjia ? card : "<h1>安全验证</h1>")),
+  );
+  await client.open(lianjia);
+  const other = await newPage();
+  await other.goto(lianjia + "pg2/");
+  assert.equal((await client.status()).tabs[1]?.verification, "visible");
+  const placeholder = card.replace("/zufang/BJ100.html", "#").replace("整租·花园", "加载中…");
+  await other.setContent(placeholder + card.replace("/zufang/", "https://sh.lianjia.com/zufang/"));
+  assert.equal((await client.status()).tabs[1]?.verification, "waiting");
+  const result = await client.collect({}, { save: true, includeListings: true });
+  assert.deepEqual(result.listings, []);
+  assert.equal(result.reportId, null);
+  assert.deepEqual(client.verification().platforms, ["lianjia"]);
+  await other.setContent(placeholder + card);
+  assert.equal((await client.status()).tabs[1]?.state, "ready");
+  assert.deepEqual(client.verification().recovered, ["lianjia"]);
+  assert.deepEqual(requests, [lianjia, lianjia + "pg2/"]);
 });
 
 test("a platform redirect can show verification without becoming a list or exposing its URL", async (t) => {
@@ -318,6 +374,58 @@ test("429 honors Retry-After across tabs and does not block unrelated sites", as
   assert.equal((await client.open("https://hz.lianjia.com/zufang/")).state, "rate_limited");
   assert.equal((await client.open(woaiwojia)).state, "ready");
   assert.deepEqual(requests, [lianjia, woaiwojia]);
+});
+
+test("a verification frame's 429 outlasts the frame without denying the main document", async (t) => {
+  const { client, db, pageAt, requests } = session(t, (route) =>
+    route.fulfill(
+      route.request().url() === lianjia
+        ? html(card + '<iframe title="安全验证" src="/verify/check"></iframe>')
+        : { status: 429, headers: { "Retry-After": "180" }, ...html("请求过于频繁") },
+    ),
+  );
+  await client.open(lianjia);
+  await pageAt().waitForLoadState("load");
+  await pageAt()
+    .locator("iframe")
+    .evaluate((frame) => frame.remove());
+  const result = await client.collect({}, { save: true });
+  assert.equal(result.pages[0]?.state, "rate_limited");
+  assert.equal(result.reportId, null);
+  assert.ok(db.blockedUntil("lianjia") > Date.now() + 170_000);
+  assert.throws(() => client.access.confirm("lianjia"), /冷却/);
+  using clock = vi.spyOn(Date, "now");
+  clock.mockReturnValue(db.blockedUntil("lianjia") + 1);
+  assert.deepEqual((await client.collect({})).listings, []);
+  client.access.confirm("lianjia");
+  assert.equal((await client.collect({})).matched, 1);
+  assert.deepEqual(requests, [lianjia, "https://bj.lianjia.com/verify/check"]);
+});
+
+test("frame responses are scoped to the embedding platform", async (t) => {
+  const { client, pageAt } = session(t, (route) => {
+    const url = route.request().url();
+    if (url === lianjia)
+      return route.fulfill(
+        html(
+          card + '<iframe src="https://external.invalid/"></iframe><iframe src="/widget"></iframe>',
+        ),
+      );
+    if (url.endsWith("/widget")) return route.fulfill(html("列表控件"));
+    return route.fulfill({ status: 429, ...html("限流") });
+  });
+  await client.open(lianjia);
+  const page = pageAt();
+  await page.waitForLoadState("load");
+  assert.deepEqual((await client.status()).pauses, []);
+  assert.equal((await client.collect({})).matched, 1);
+  const widget = page.frame({ url: "**/widget" });
+  assert.ok(widget);
+  await widget.evaluate(async () => {
+    await fetch("/list");
+  });
+  assert.equal((await client.status()).pauses[0]?.platform, "lianjia");
+  assert.deepEqual((await client.collect({})).listings, []);
 });
 
 test("concurrent, duplicate and rapid opens do not send extra requests", async (t) => {
