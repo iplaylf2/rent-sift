@@ -14,14 +14,14 @@ const terms = type({
   "paymentMonths?": type("number.integer > 0 & number.safe").describe("首期支付的月数"),
   "area?": "number > 0",
   "floor?": text.describe("楼层与电梯"),
-  "available?": text.describe("挂牌入住日或随时入住，不用看房日期代替"),
+  "available?": text.describe("挂牌入住日或随时入住"),
   "station?": text.describe("上车站全名"),
   "destination?": text.describe("到达站或目的地"),
-  "meters?": count.describe("到上车站的挂牌距离，米，不等同于步行距离"),
+  "meters?": count.describe("挂牌站距（米），未必是步行距离"),
   "route?": text.describe("线路或换乘方案"),
   "transfers?": count,
   "rideMinutes?": count.describe("车内分钟数，不含步行和等车，注明估算依据"),
-  "shortlist?": "boolean",
+  "shortlist?": type.boolean.describe("优先约看"),
 });
 // Archived reports can predate the endpoint requirements for new submissions.
 const submittedTerms = terms.narrow(
@@ -42,20 +42,20 @@ const submittedTerms = terms.narrow(
 const candidate = type({
   "+": "reject",
   url: listing.get("url").describe("房源库中已有的详情链接"),
-  reason: text.describe("与具体备选比较，写明差值方向，通勤比较注明目的地"),
-  "terms?": submittedTerms.describe("金额单位为元，未知省略，免费填 0。优先约看标记 shortlist"),
+  reason: text.describe("与备选比较，注明差值方向。比较通勤时写明目的地"),
+  "terms?": submittedTerms.describe("金额单位为元，未知省略，免费填 0"),
   "caution?": text.describe("本套特有风险和待核实事项"),
 });
 
 export const draft = type({
   "+": "reject",
   "target?": type("number.integer > 0 & number.safe | 'new'").describe(
-    "默认更新今天最近的分析。可指定报告编号，独立需求传 new",
+    "默认更新今日最新分析。指定报告编号可追加版本，new 另开报告",
   ),
   title: text,
   summary: text.describe("约看顺序、代价和改变选择的条件。更新时突出变化"),
   caveat: text.describe(
-    "按平台列范围、查阅量、详情核验量、入选量及排除原因。注明时效、限制和共同待核项",
+    "分平台列范围、查阅量、核验详情数、入选量与排除原因，注明时效、限制和共同待核项",
   ),
   candidates: candidate.array().describe("按推荐顺序，无合适房源时传空数组"),
 });

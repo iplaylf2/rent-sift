@@ -86,7 +86,6 @@ function Comparison(
     startResults();
   }
   const sources = createMemo(() => [...Map.groupBy(items(), (item) => item.listing.platform)]);
-  // A removal can hide a control or drop the selected platform from its options.
   const multiple = () => items().length > 1;
   const query = () => (multiple() ? search() : "");
   const filter = createMemo(() => {
@@ -487,11 +486,11 @@ export function ReportReader(
           <details class="method">
             <summary>费用算法、通勤依据与筛选范围</summary>
             <p>
-              月支出含挂牌租金和固定月费。首年总额为 12
-              个月的月支出加中介费，签约准备为首期月支出加押金和中介费。 ≥
-              表示已知费用小计，排序时完整报价优先。
+              月支出含租金和固定月费。首年总额含 12
+              个月支出和中介费，签约准备含首期支出、押金和中介费。≥
+              表示已知费用小计，完整报价优先排序。
             </p>
-            <p>挂牌站距可能与步行距离不同。直达筛选只计起终点齐全的记录。</p>
+            <p>挂牌站距未必是步行距离。直达须有起终点且零换乘。</p>
             <p>{basis()}</p>
           </details>
         </Show>

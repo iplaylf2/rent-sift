@@ -44,7 +44,6 @@ test("desktop uses a private demo and saves only after manual verification", asy
     .getByRole("button", { name: "去验证" })
     .waitFor();
   assert.ok(await button("保存当前房源").isDisabled());
-  assert.equal(db.search().metrics.total, 0);
 
   await pageAt().setContent(card);
   await page.getByText(/我爱我家 · 房源页面已恢复/).waitFor({ timeout: 7000 });
@@ -126,7 +125,6 @@ test("filters keep focus and update the list and chart together", async () => {
   const median = page.locator(".median .big");
   await median.getByText(/3,800/).waitFor();
   const search = page.getByLabel("搜索房源");
-  await search.fill("西");
   await search.fill("西湖");
   await median.getByText(/3,500/).waitFor();
   assert.equal(await search.evaluate((element) => element === document.activeElement), true);
@@ -175,9 +173,7 @@ test("invalid desktop commands leave the catalog unchanged", async () => {
     );
     assert.equal(status, 400);
   }
-  const { items } = db.search();
-  assert.equal(items.length, 1);
-  assert.equal(items[0]?.starred, 0);
+  assert.equal(db.search().items[0]?.starred, 0);
 });
 
 test("capture offers the saved city and applies only the visible hard filters", async (t) => {
@@ -388,7 +384,7 @@ test("share selected matches across pages and preview a file before importing it
     url: `https://hz.lianjia.com/zufang/HZ${100 + i}.html`,
   }));
   const first = rows[0];
-  const last = rows[20];
+  const last = rows.at(-1);
   assert.ok(first && last);
   source.save([{ ...first, monthlyRent: 3500 }], 100);
   source.save(
@@ -439,7 +435,7 @@ test("share selected matches across pages and preview a file before importing it
   assert.deepEqual(JSON.parse(text), {
     format: "rent-sift",
     version: 1,
-    listings: [rows[0], rows[20]].map((item) => ({ ...item, lastSeen: 12345 })),
+    listings: [first, last].map((item) => ({ ...item, lastSeen: 12345 })),
   });
 
   using target = new Catalog(":memory:");

@@ -1,14 +1,5 @@
 import type { Catalog } from "@rent-sift/catalog";
-import {
-  matchesLoginHome,
-  type Platform,
-  platformFor,
-  platformForDetail,
-  platformForLogin,
-  platformForOrigin,
-  platforms,
-  savedDetail,
-} from "@rent-sift/platforms";
+import { type Platform, platformPage, savedDetail } from "@rent-sift/platforms";
 import type { BrowserStatus, PageReport } from "@rent-sift/platforms/browser";
 import { type Filters, type Listing, listingsByUrl, matches } from "@rent-sift/rentals";
 import type { BrowserContext, Page } from "patchright";
@@ -22,7 +13,7 @@ const navigationInterval = 5_000;
 type BrowserProfile = ReturnType<typeof browserProfile>;
 
 function verificationHold(platform: string) {
-  return handoff(platform, "同平台窗口出现验证提示，正在等待原页面恢复。");
+  return handoff(platform, "同平台正在验证，等待房源恢复。");
 }
 
 export class RentalBrowser {
@@ -43,15 +34,13 @@ export class RentalBrowser {
     this.#monitor = new PageMonitor(profile.verification, this.access);
   }
 
-  #site(page: Page, url = new URL(page.url())) {
-    return (
-      platformFor(url) ??
-      platformForDetail(url) ??
-      platformForLogin(url) ??
-      platforms.find((site) => matchesLoginHome(site, url)) ??
-      (this.#monitor.pending.has(page) ? platformForOrigin(url) : undefined) ??
-      this.#requested.get(page)?.site
-    );
+  #location(page: Page) {
+    const url = new URL(page.url());
+    const current = platformPage(url);
+    if (current && (current.kind !== "other" || this.#monitor.pending.has(page))) return current;
+    // Keep a managed redirect visible to the user without treating it as a rental list.
+    const site = this.#requested.get(page)?.site;
+    return site && { site, url, kind: "other" as const };
   }
 
   verification() {
@@ -82,7 +71,7 @@ export class RentalBrowser {
       stop?.();
       this.#context = undefined;
     });
-    this.#monitor.watch(context, (page) => this.#site(page));
+    this.#monitor.watch(context, (page) => this.#location(page)?.site);
     return context;
   }
 
@@ -99,9 +88,9 @@ export class RentalBrowser {
   }
 
   async open(input: string, login = false): Promise<PageReport> {
-    const url = new URL(input);
-    const site = platformFor(url);
-    if (!site) throw new Error("请输入支持平台的 HTTPS 租房列表网址。");
+    const list = platformPage(new URL(input));
+    if (list?.kind !== "list") throw new Error("请输入支持平台的 HTTPS 租房列表网址。");
+    const { site, url } = list;
     const target = login && site.login.onHomePage ? new URL("/", url) : url;
     return this.#navigate(site, target, login ? "login" : "open");
   }
@@ -135,23 +124,27 @@ export class RentalBrowser {
         if (report.state !== "ready") return report;
       }
       this.#monitor.dismiss(platform);
-      const pending = tabs.find((tab) => platformForLogin(new URL(tab.url())) === site);
+      const pending = tabs.find((tab) => {
+        const current = this.#location(tab);
+        return current?.kind === "login" && current.site === site;
+      });
       if (pending) {
         await pending.bringToFront();
         return (await this.#monitor.inspect(pending, site, "status")).report;
       }
       let reusable: Page | undefined;
       for (const tab of tabs) {
-        const current = new URL(tab.url());
-        if (this.#site(tab, current) !== site) continue;
+        const location = this.#location(tab);
+        if (location?.site !== site) continue;
+        const { url: current, kind } = location;
         const same =
           mode === "detail"
             ? current.origin === target.origin && current.pathname === target.pathname
-            : platformForDetail(current) !== site &&
-              (matchesLoginHome(site, current)
+            : kind !== "detail" &&
+              (kind === "home"
                 ? login && current.origin === target.origin
                 : this.#requested.get(tab)?.url === target.href || current.href === target.href);
-        if (mode === "detail" && !same && platformForDetail(current) === site) {
+        if (mode === "detail" && !same && kind === "detail") {
           // Leave manually opened tabs and user navigations alone.
           if (this.#requested.get(tab)?.url === current.href) reusable = tab;
         }
@@ -179,23 +172,23 @@ export class RentalBrowser {
         (first?.url() === "about:blank" && !this.#requested.has(first)
           ? first
           : await context.newPage());
+      if (mode === "detail") await page.bringToFront();
+      // Focusing or creating a tab can yield to a challenge or 429 in another tab.
+      const paused = this.access.limit(platform);
+      if (paused || this.#monitor.pending.values().some((id) => id === platform)) {
+        if (!reusable && page.url() === "about:blank") await page.close();
+        return paused ?? verificationHold(platform);
+      }
+      if (reusable && this.#requested.get(page)?.url !== page.url()) return handoff(platform);
+      this.#requested.set(page, { site, url: target.href });
       try {
-        if (mode === "detail") await page.bringToFront();
-        // Focusing or creating a tab can yield to a challenge or 429 in another tab.
-        const paused = this.access.limit(platform);
-        if (paused || this.#monitor.pending.values().some((id) => id === platform)) {
-          if (!reusable && page.url() === "about:blank") await page.close();
-          return paused ?? verificationHold(platform);
-        }
-        if (reusable && this.#requested.get(page)?.url !== page.url()) return handoff(platform);
-        this.#requested.set(page, { site, url: target.href });
         await page.goto(target.href, { waitUntil: "domcontentloaded" });
       } catch {
         return (
           this.access.limit(platform) ?? {
             platform,
             state: "unavailable",
-            message: "加载未完成，请用户检查原窗口，勿自动重试。",
+            message: "加载未完成，请检查原窗口，勿自动重试。",
           }
         );
       }
@@ -211,7 +204,7 @@ export class RentalBrowser {
       if (mode === "detail" && report.state === "ready") {
         const final = new URL(page.url());
         if (final.origin !== target.origin || final.pathname !== target.pathname)
-          return handoff(platform, "平台跳转到了其他页面，请在原窗口确认房源是否仍在租。");
+          return handoff(platform, "原页已跳转，请核实是否仍在租。");
       }
       return report;
     } finally {
@@ -225,14 +218,13 @@ export class RentalBrowser {
       return { mode: this.#profile.status(), tabs: [], pauses: this.access.pauses(reader) };
     const tabs: BrowserStatus["tabs"] = [];
     for (const page of context.pages()) {
-      const url = new URL(page.url());
-      const site = this.#site(page, url);
-      if (!site) continue;
+      const location = this.#location(page);
+      if (!location) continue;
+      const { site, url, kind } = location;
       const { report } = await this.#monitor.inspect(page, site, "status");
       if (page.isClosed() || page.url() !== url.href) continue;
-      const list = platformFor(url) === site;
-      const city =
-        list || matchesLoginHome(site, url) || platformForDetail(url) ? site.city(url) : null;
+      const list = kind === "list";
+      const city = kind === "other" || kind === "login" ? null : site.city(url);
       const id = this.#tabIds.getOrInsertComputed(page, () => ++this.#lastId);
       tabs.push({ ...report, id, list, city });
     }
@@ -241,7 +233,9 @@ export class RentalBrowser {
 
   async focus(id: number) {
     const context = await this.#context;
-    const tab = context?.pages().find((page) => this.#tabIds.get(page) === id && this.#site(page));
+    const tab = context
+      ?.pages()
+      .find((page) => this.#tabIds.get(page) === id && this.#location(page));
     if (!tab) throw new Error("平台窗口已关闭，请重新打开列表。");
     await tab.bringToFront();
   }
@@ -252,10 +246,10 @@ export class RentalBrowser {
     const results: Awaited<ReturnType<PageMonitor["inspect"]>>[] = [];
     const waiting = new Set<string>();
     for (const page of context?.pages() ?? []) {
-      const url = new URL(page.url());
-      const site = this.#site(page, url);
-      if (!site) continue;
-      if (matchesLoginHome(site, url) || platformForDetail(url)) {
+      const location = this.#location(page);
+      if (!location) continue;
+      const { site, kind } = location;
+      if (kind === "home" || kind === "detail") {
         await this.#monitor.inspect(page, site, "open");
         continue;
       }

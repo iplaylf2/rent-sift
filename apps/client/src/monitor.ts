@@ -71,7 +71,6 @@ export class PageMonitor {
     });
   }
 
-  // Dialogs can change without navigation.
   async #monitor(context: BrowserContext) {
     while (!context.isClosed()) {
       await delay(1500, undefined, { ref: false });

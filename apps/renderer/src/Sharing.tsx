@@ -115,7 +115,7 @@ export function ExportListings(props: { query: Query; onClose: () => void }) {
   const all = () => selected().size === items().length;
   return (
     <Dialog title="导出房源" onClose={props.onClose}>
-      <p>仅分享房源信息、当前报价、采集时间和原始链接。</p>
+      <p>含当前报价、采集时间和原始链接，不含偏好、收藏和历史报价。</p>
       <Show when={items().length}>
         <div class="spread">
           <strong>
@@ -230,7 +230,7 @@ export function ImportListings(props: { onClose: () => void; onImport: () => voi
           </>
         }
       >
-        <p>按详情链接去重，保留本机记录。导入不会访问原站。</p>
+        <p>离线导入。相同链接保留本机记录，文件内取第一条。</p>
         <label class="share-file">
           <FileJson />
           选择文件

@@ -30,7 +30,7 @@ export function importListings(db: Catalog, text: string, preview: boolean) {
   try {
     data = JSON.parse(text);
   } catch {
-    throw new Error("无法读取 JSON，请选择 Rent Sift 导出的房源文件。");
+    throw new Error("无法读取 JSON，请检查文件是否完整。");
   }
   if (!envelope.allows(data))
     throw new Error("不支持此文件格式或版本，请选择 Rent Sift 导出的房源文件。");

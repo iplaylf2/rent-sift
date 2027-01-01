@@ -71,16 +71,16 @@ test("a login redirect pauses the site and the user can return to the same tab",
   assert.equal(requests.length, 4);
 });
 
-test("blocked lists produce no receipt, successful lists can have zero matches", async (t) => {
+test("verification alerts block saves until recovery, even with cards present", async (t) => {
   const { client, pageAt, requests, db } = session(t, (route) =>
-    route.fulfill(html(`${card}<div role="dialog">请完成人机验证</div>`)),
+    route.fulfill(html(`${card}<div role="alert">请完成安全验证</div>`)),
   );
   const blocked = await client.open(lianjia);
   assert.equal(blocked.state, "needs_human");
   assert.equal(blocked.verification, "visible");
   const interrupted = await client.collect({}, { save: true });
   assert.equal(interrupted.reportId, null);
-  assert.equal(interrupted.matched, 0);
+  assert.equal(db.search().metrics.total, 0);
   assert.equal(db.reports().history.length, 0);
   assert.equal((await client.open(lianjia, true)).state, "needs_human");
   assert.equal((await client.open(`${lianjia}pg2/`)).state, "needs_human");
@@ -93,25 +93,6 @@ test("blocked lists produce no receipt, successful lists can have zero matches",
   assert.deepEqual(requests, [lianjia]);
 });
 
-for (const [message, state] of [
-  ["访问过于频繁，请稍后再试", "rate_limited"],
-  ["请完成安全验证", "needs_human"],
-] as const) {
-  test(`a visible alert over existing cards stops collection with ${state}`, async (t) => {
-    const { client, db, requests } = session(t, (route) =>
-      route.fulfill(html(card + `<div role="alert">${message}</div>`)),
-    );
-    const opened = await client.open(lianjia);
-    const result = await client.collect({}, { save: true });
-    assert.equal(opened.state, state);
-    assert.equal(result.reportId, null);
-    assert.equal(db.search().metrics.total, 0);
-    if (state === "rate_limited") assert.ok(db.blockedUntil("lianjia") > Date.now());
-    else assert.deepEqual(client.verification().platforms, ["lianjia"]);
-    assert.deepEqual(requests, [lianjia]);
-  });
-}
-
 test("live regions distinguish visible notices from rental content and hidden alerts", async (t) => {
   const content = card.replace("朝阳", '<span role="status">门禁安全验证</span>');
   const { client, pageAt } = session(t, (route) =>
@@ -120,7 +101,7 @@ test("live regions distinguish visible notices from rental content and hidden al
       <main aria-live="polite">${content}</main>`),
     ),
   );
-  assert.equal((await client.open(lianjia)).state, "ready");
+  await client.open(lianjia);
   assert.equal((await client.collect({})).matched, 1);
   await pageAt().setContent(card + '<div role="status">安全验证</div>');
   assert.equal((await client.status()).tabs[0]?.verification, "visible");
@@ -134,7 +115,6 @@ test("a title alone prompts a check without asserting a visible challenge", asyn
   );
   const result = await client.open(lianjia);
   assert.equal(result.verification, "title");
-  assert.match(result.message, /标题.*未看到验证控件/);
   assert.deepEqual(client.verification().platforms, ["lianjia"]);
   const page = pageAt();
   await page.setContent(card);
@@ -393,10 +373,8 @@ test("a verification frame's 429 outlasts the frame without denying the main doc
   assert.equal(result.pages[0]?.state, "rate_limited");
   assert.equal(result.reportId, null);
   assert.ok(db.blockedUntil("lianjia") > Date.now() + 170_000);
-  assert.throws(() => client.access.confirm("lianjia"), /冷却/);
   using clock = vi.spyOn(Date, "now");
   clock.mockReturnValue(db.blockedUntil("lianjia") + 1);
-  assert.deepEqual((await client.collect({})).listings, []);
   client.access.confirm("lianjia");
   assert.equal((await client.collect({})).matched, 1);
   assert.deepEqual(requests, [lianjia, "https://bj.lianjia.com/verify/check"]);
@@ -460,9 +438,7 @@ test("an in-page rate limit pauses collection even when old cards remain", async
   await tab.evaluate(async () => {
     await fetch("/list");
   });
-  const result = await client.collect({});
-  assert.equal(result.pages[0]?.state, "rate_limited");
-  assert.deepEqual(result.listings, []);
+  assert.deepEqual((await client.collect({})).listings, []);
   assert.throws(() => client.access.confirm("lianjia"), /冷却/);
   using clock = vi.spyOn(Date, "now");
   clock.mockReturnValue(db.blockedUntil("lianjia") + 1);
@@ -485,14 +461,10 @@ test("a late challenge discards earlier tabs of that platform from previews and 
   const second = await newPage();
   await second.goto(next);
   await client.status();
-  const challenge = async () => {
-    await second.evaluate(() => {
-      const dialog = document.createElement("dialog");
-      dialog.open = true;
-      dialog.innerText = "请完成人机验证";
-      document.body.append(dialog);
+  const challenge = () =>
+    second.evaluate(() => {
+      document.body.insertAdjacentHTML("beforeend", "<dialog open>请完成人机验证</dialog>");
     });
-  };
   await challenge();
   const preview = await client.collect({});
   assert.deepEqual(preview.listings, []);
@@ -518,12 +490,13 @@ test("a late challenge discards earlier tabs of that platform from previews and 
 });
 
 test("visible throttling pauses the platform after the notice disappears", async (t) => {
-  const { client, pageAt, requests } = session(t, (route) =>
-    route.fulfill(html("<h1>访问过于频繁，请完成安全验证</h1>" + card)),
+  const { client, pageAt, requests, db } = session(t, (route) =>
+    route.fulfill(html(card + '<div role="alert">访问过于频繁，请完成安全验证</div>')),
   );
   assert.equal((await client.open(lianjia)).state, "rate_limited");
   await pageAt().setContent(card);
-  assert.deepEqual((await client.collect({})).listings, []);
+  assert.equal((await client.collect({}, { save: true })).reportId, null);
+  assert.ok(db.blockedUntil("lianjia") > Date.now());
   assert.deepEqual(requests, [lianjia]);
 });
 

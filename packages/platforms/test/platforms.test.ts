@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { platformFor, platforms } from "@rent-sift/platforms";
+import { platformPage, platforms } from "@rent-sift/platforms";
 import { listingReader } from "@rent-sift/platforms/listings";
 import { test } from "vitest";
 
@@ -8,7 +8,9 @@ test("platform examples resolve to distinct registered platforms", () => {
   assert.equal(new Set(platforms.map(({ id }) => id)).size, platforms.length);
   for (const site of platforms) {
     const url = new URL(site.example);
-    assert.equal(platformFor(url), site);
+    const page = platformPage(url);
+    assert.equal(page?.kind, "list");
+    assert.equal(page.site, site);
     assert.equal(site.listUrl(site.city(url)), url.href);
     assert.equal(site.listUrl("未知城市"), undefined);
   }
@@ -17,8 +19,8 @@ test("platform examples resolve to distinct registered platforms", () => {
 test("city codes are platform-specific and unknown hosts stay distinct", () => {
   const a = new URL("https://sz.5i5j.com/zufang/");
   const b = new URL("https://sz.lianjia.com/zufang/");
-  const woaiwojia = platformFor(a);
-  const lianjia = platformFor(b);
+  const woaiwojia = platformPage(a)?.site;
+  const lianjia = platformPage(b)?.site;
   assert.ok(woaiwojia);
   assert.ok(lianjia);
   assert.equal(woaiwojia.city(a), "苏州");
@@ -30,31 +32,30 @@ test("city codes are platform-specific and unknown hosts stay distinct", () => {
   assert.notEqual(woaiwojia.city(a), lianjia.city(b));
 });
 
-test("only rental lists on a supported city host can be opened", () => {
-  assert.equal(platformFor(new URL("https://sh.5i5j.com/zufang/subway/"))?.id, "5i5j");
-  assert.equal(platformFor(new URL("https://sh.lianjia.com/zufang/pg3/"))?.id, "lianjia");
+const kind = (url: string) => platformPage(new URL(url))?.kind;
+
+test("URL classification checks origins and distinguishes details from lists", () => {
+  assert.equal(kind("https://sh.5i5j.com/zufang/subway/"), "list");
+  assert.equal(kind("https://sh.lianjia.com/zufang/pg3/"), "list");
+  assert.equal(kind("https://sh.lianjia.com/zufang/SH123.html"), "detail");
+  assert.equal(kind("https://bj.lianjia.com/ditiezufangother/"), "other");
+  assert.equal(kind("https://bj.5i5j.com/user/login/?preUrl=/zufang/"), "login");
   for (const url of [
     "https://bj.lianjia.com.invalid/zufang/",
     "https://evil5i5j.com/zufang/",
     "https://user:pass@hz.5i5j.com/zu/",
     "http://bj.5i5j.com/zufang/",
     "https://sh.lianjia.com:8080/zufang/",
-    "https://sh.lianjia.com/zufang/SH123.html",
-    "https://bj.lianjia.com/ditiezufangother/",
-    "https://bj.5i5j.com/user/login/?preUrl=/zufang/",
     "file:///zufang/",
-  ]) {
-    assert.equal(platformFor(new URL(url)), undefined, url);
-  }
+  ])
+    assert.equal(kind(url), undefined, url);
 });
 
 test("subway lists accept regular rental details and keep non-monthly prices unknown", () => {
   const page = new URL("https://bj.lianjia.com/ditiezufang/li123/pg2/");
-  const site = platformFor(page);
-  assert.ok(site);
-  const reader = listingReader(site, page);
-  assert.ok(reader);
-  const { read } = reader;
+  const list = platformPage(page);
+  assert.equal(list?.kind, "list");
+  const { read } = listingReader(list);
   const card = {
     title: "  整租  两居 ",
     href: "/zufang/BJ100.html?ref=ad#map",

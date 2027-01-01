@@ -56,9 +56,10 @@ export function writeBrief(db: DatabaseSync, input: Analysis | Capture) {
     );
   const rows = JSON.stringify(candidates);
   const { changes } = db
-    .prepare(`INSERT OR IGNORE INTO brief_item(briefId,url,position,rent,reason,caution)
+    .prepare(`INSERT INTO brief_item(briefId,url,position,rent,reason,caution)
     SELECT ?, l.url, e.key, l.monthlyRent, e.value ->> 'reason', e.value ->> 'caution'
-    FROM json_each(?) e JOIN listing l ON l.url = e.value ->> 'url'`)
+    FROM json_each(?) e JOIN listing l ON l.url = e.value ->> 'url'
+    ON CONFLICT(briefId,url) DO NOTHING`)
     .run(lastInsertRowid, rows);
   if (changes !== candidates.length) throw new Error("报告中有重复链接或房源不在房源库中。");
   const id = Number(lastInsertRowid);

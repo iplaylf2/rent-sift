@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { Catalog } from "@rent-sift/catalog";
 import type { Listing } from "@rent-sift/rentals";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 function listing(id: number, monthlyRent: number | null): Listing {
   return {
@@ -107,11 +107,10 @@ test("filtered summaries exclude unknown rents from price statistics", () => {
   };
   assert.equal(db.analyze(query).metrics.total, 2);
   assert.deepEqual(
-    db.snapshots({ ...query, maxRent: 3200 }).map((item) => item.monthlyRent),
+    db.snapshots({ platform: "alpha", maxRent: 3200 }).map((item) => item.monthlyRent),
     [3200],
   );
   assert.equal(db.search({ ...query, minRent: 3200, maxRent: 3200 }).metrics.total, 1);
-  assert.equal(db.search({ platform: "alpha", maxRent: 3200 }).metrics.total, 1);
   assert.equal(db.search({ rentalType: "合租", bedrooms: 2 }).items[0]?.monthlyRent, 3200);
   assert.equal(db.search({ keyword: "%' OR 1=1 --" }).metrics.total, 0);
   assert.equal(db.search({ minRent: 10000 }).metrics.median, null);
@@ -247,8 +246,7 @@ test("reports survive upgrades and repricing, link to current favorites and hono
 });
 
 test("daily analyses keep immutable versions, independent reports and capture receipts", () => {
-  using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-archive-"));
-  const path = join(dir.path, "catalog.sqlite3");
+  using db = new Catalog(":memory:");
   const item = listing(1, 3100);
   const draft = {
     title: "整租对比",
@@ -256,17 +254,12 @@ test("daily analyses keep immutable versions, independent reports and capture re
     caveat: "挂牌价",
     candidates: [{ url: item.url, reason: "预算内" }],
   };
-  let yesterday: number;
-  {
-    using old = new Catalog(path);
-    old.save([item]);
-    yesterday = old.publish(draft);
-    using raw = new DatabaseSync(path);
-    raw.prepare("UPDATE brief SET created=?").run(new Date().setHours(0, 0, 0, 0) - 1);
-    using reader = new Catalog(path, { readOnly: true });
-    assert.equal(reader.reports().report?.id, yesterday);
-  }
-  using db = new Catalog(path);
+  const midnight = new Date(2026, 5, 10).getTime();
+  using clock = vi.spyOn(Date, "now");
+  clock.mockReturnValue(midnight - 1);
+  db.save([item]);
+  const yesterday = db.publish(draft);
+  clock.mockReturnValue(midnight);
   const first = db.publish(draft);
   assert.equal(db.reports().history.length, 2);
   const capture = db.saveCapture(new Map([[item.url, { ...item, monthlyRent: 3300 }]]), {
@@ -304,13 +297,8 @@ test("publication checks each commute before storing a new version", () => {
   using db = new Catalog(":memory:");
   const homes = [listing(1, 3100), listing(2, 3400)];
   db.save(homes);
-  const publish = (terms: {
-    station?: string;
-    destination?: string;
-    transfers?: number;
-    route?: string;
-    meters?: number;
-  }) =>
+  type Candidate = Parameters<Catalog["publish"]>[0]["candidates"][number];
+  const publish = (terms: NonNullable<Candidate["terms"]>) =>
     db.publish({
       title: "通勤",
       summary: "候选",

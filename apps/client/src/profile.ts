@@ -13,15 +13,20 @@ export function browserProfile(directory = dataDirectory(), headless = false) {
   const root = join(directory, "rent-sift-chromium");
   const profile = join(root, "profile");
   const lockFile = join(root, "lock.sqlite3");
-  const signals = platforms.map(({ id }) => ({ id, path: join(root, `verify-${id}`) }));
-  function clearSignals() {
-    for (const { path } of signals) {
-      try {
-        rmSync(path, { force: true });
-      } catch {
-        console.error("无法清除旧的验证提示。");
-      }
+  const signals = new Map(platforms.map(({ id }) => [id, join(root, `verify-${id}`)]));
+  function setSignal(platform: string, state: "pending" | "recovered" | undefined) {
+    const path = signals.get(platform);
+    if (!path) return;
+    try {
+      if (state) writeFileSync(path, state, { mode: 0o600 });
+      else rmSync(path, { force: true });
+    } catch {
+      console.error("无法共享验证提示，请检查原窗口。");
     }
+  }
+
+  function clearSignals() {
+    for (const id of signals.keys()) setSignal(id, undefined);
   }
 
   // Serialize launches and deletion across processes without locking the rental catalog.
@@ -47,20 +52,11 @@ export function browserProfile(directory = dataDirectory(), headless = false) {
   return {
     channel: browserChannel(root),
     verification: {
-      set(platform: string, state: "pending" | "recovered" | undefined) {
-        const signal = signals.find(({ id }) => id === platform);
-        if (!signal) return;
-        try {
-          if (state) writeFileSync(signal.path, state, { mode: 0o600 });
-          else rmSync(signal.path, { force: true });
-        } catch {
-          console.error("无法共享验证提示，请在原窗口检查。");
-        }
-      },
+      set: setSignal,
       external() {
         const pending: string[] = [];
         const recovered: string[] = [];
-        for (const { id, path } of signals) {
+        for (const [id, path] of signals) {
           try {
             (readFileSync(path, "utf8") === "recovered" ? recovered : pending).push(id);
           } catch (error) {

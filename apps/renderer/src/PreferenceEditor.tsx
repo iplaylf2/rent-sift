@@ -81,7 +81,7 @@ export function PreferenceEditor(props: {
           save(e.currentTarget);
         }}
       >
-        <p>默认按以下条件筛选，留空不限。月租按挂牌价计算。</p>
+        <p>留空不限，月租按挂牌价。</p>
         <div class="fields">
           <label>
             城市
@@ -176,7 +176,7 @@ export function PreferenceEditor(props: {
             name="notes"
             rows="2"
             defaultValue={expected?.notes}
-            placeholder="仅供参考，请勿填写登录信息"
+            placeholder="不参与筛选，勿填登录信息"
           />
         </label>
         {error() && <p role="alert">{error()}</p>}

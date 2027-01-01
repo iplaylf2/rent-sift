@@ -89,49 +89,25 @@ export const platforms: readonly [Platform, ...Platform[]] = [
   },
 ];
 
-function matchesOrigin(site: Platform, url: URL) {
-  return (
-    url.protocol === "https:" &&
-    !url.port &&
-    !url.username &&
-    !url.password &&
-    site.host.test(url.hostname)
-  );
+export function platformForOrigin(url: URL) {
+  if (url.protocol !== "https:" || url.port || url.username || url.password) return undefined;
+  return platforms.find((site) => site.host.test(url.hostname));
 }
 
-export function matchesList(site: Platform, url: URL) {
-  return (
-    matchesOrigin(site, url) &&
-    site.listPath.test(url.pathname) &&
-    !site.detailPath.test(url.pathname)
-  );
-}
-
-export function matchesLoginHome(site: Platform, url: URL) {
-  return site.login.onHomePage && url.pathname === "/" && matchesOrigin(site, url);
-}
-
-export function platformForLogin(url: URL) {
-  return platforms.find(
-    (site) => site.login.redirectPath === url.pathname && matchesOrigin(site, url),
-  );
-}
-
-export function platformFor(url: URL) {
-  return platforms.find((site) => matchesList(site, url));
-}
-
-export function platformForDetail(url: URL) {
-  return platforms.find((site) => matchesOrigin(site, url) && site.detailPath.test(url.pathname));
+export function platformPage(url: URL) {
+  const site = platformForOrigin(url);
+  if (!site) return undefined;
+  const path = url.pathname;
+  if (site.detailPath.test(path)) return { site, url, kind: "detail" } as const;
+  if (site.listPath.test(path)) return { site, url, kind: "list" } as const;
+  if (path === site.login.redirectPath) return { site, url, kind: "login" } as const;
+  if (site.login.onHomePage && path === "/") return { site, url, kind: "home" } as const;
+  return { site, url, kind: "other" } as const;
 }
 
 export function savedDetail(input: string) {
   const url = URL.parse(input);
   if (!url || input !== url.origin + url.pathname) return undefined;
-  const site = platformForDetail(url);
-  return site && { site, url };
-}
-
-export function platformForOrigin(url: URL) {
-  return platforms.find((site) => matchesOrigin(site, url));
+  const page = platformPage(url);
+  return page?.kind === "detail" ? page : undefined;
 }

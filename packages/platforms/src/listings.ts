@@ -1,7 +1,7 @@
 import type { Listing } from "@rent-sift/rentals";
 import { bedroomCount, rentalType } from "@rent-sift/rentals/text";
 
-import { matchesList, type Platform, platformForDetail } from "./platforms.ts";
+import { platformPage } from "./platforms.ts";
 
 type Card = { href: string; title: string; price: string; details: string };
 
@@ -12,12 +12,13 @@ function monthlyRent(price: string) {
   return Number.isFinite(rent) && rent > 0 ? rent : null;
 }
 
-export function listingReader(site: Platform, page: URL) {
-  if (!matchesList(site, page)) return undefined;
+type ListPage = Extract<ReturnType<typeof platformPage>, { kind: "list" }>;
+
+export function listingReader({ site, url: page }: ListPage) {
   const city = site.city(page);
   function detailUrl(href: string) {
     const detail = URL.parse(href, page);
-    if (detail?.origin !== page.origin || platformForDetail(detail) !== site) return undefined;
+    if (detail?.origin !== page.origin || platformPage(detail)?.kind !== "detail") return undefined;
     return detail.origin + detail.pathname;
   }
   function read(card: Card): Listing | undefined {

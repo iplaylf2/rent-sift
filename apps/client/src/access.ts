@@ -57,7 +57,7 @@ export class PlatformAccess {
     };
   }
 
-  pauses(db?: Catalog) {
+  pauses(db = this.#catalog()) {
     return platforms.flatMap(({ id }) => this.limit(id, db) ?? []);
   }
 }

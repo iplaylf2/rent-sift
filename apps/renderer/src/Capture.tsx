@@ -68,7 +68,7 @@ export function VerificationNotice(props: { check?: () => void; tabs?: Tab[] | u
           <ShieldAlert />
           <div>
             <strong>{pending().map(platformName).join("、")} · 检测到验证提示</strong>
-            <div>{failure() || "请在原站验证，恢复后会自动提示。"}</div>
+            <div>{failure() || "请在原站验证。"}</div>
           </div>
           <For each={pending()}>
             {(platform) => (
@@ -88,7 +88,7 @@ export function VerificationNotice(props: { check?: () => void; tabs?: Tab[] | u
           <ShieldCheck />
           <div>
             <strong>{recovered()} · 房源页面已恢复</strong>
-            <div>{notice()?.external ? "可在发起采集的会话继续。" : "可继续浏览或保存房源。"}</div>
+            <div>{notice()?.external ? "请回原会话继续。" : "可继续浏览或保存。"}</div>
           </div>
         </output>
       </Show>
@@ -418,9 +418,7 @@ export function Capture(props: {
                 )}
               </Show>
               <p class="capture-hint">
-                {lists()
-                  ? `将从当前 ${lists()} 个列表保存房源。`
-                  : "在原站筛选房源，回到这里再保存。"}
+                {lists() ? `将保存 ${lists()} 个列表的当前页。` : "在原站筛选后回来保存。"}
               </p>
             </Show>
           )}

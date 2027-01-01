@@ -1,10 +1,4 @@
-import {
-  matchesLoginHome,
-  type Platform,
-  platformForDetail,
-  platformForLogin,
-  platformForOrigin,
-} from "@rent-sift/platforms";
+import { type Platform, platformPage } from "@rent-sift/platforms";
 import type { PageReport } from "@rent-sift/platforms/browser";
 import { listingReader } from "@rent-sift/platforms/listings";
 import type { Listing } from "@rent-sift/rentals";
@@ -29,7 +23,7 @@ export async function waitForVisible(locator: Locator, timeout: number) {
 function verificationPrompt(platform: string, kind: NonNullable<PageReport["verification"]>) {
   const message = {
     visible: "原窗口显示验证提示，请在原站处理。",
-    title: "页面标题提示验证，未看到验证控件。",
+    title: "标题提示验证，未见验证控件。",
     waiting: "等待原窗口显示房源。",
   };
   return { report: { ...handoff(platform, message[kind]), verification: kind }, listings: [] };
@@ -45,11 +39,11 @@ export async function inspect(
   const url = new URL(page.url());
   const platform = site.id;
   const pause = (message?: string) => ({ report: handoff(platform, message), listings: [] });
-  const reader = listingReader(site, url);
-  const detail = platformForDetail(url) === site;
-  const login = platformForLogin(url) === site;
-  const home = matchesLoginHome(site, url);
-  if (platformForOrigin(url) !== site || (home && action === "collect")) return pause();
+  const current = platformPage(url);
+  if (current?.site !== site) return pause();
+  const reader = current.kind === "list" ? listingReader(current) : undefined;
+  const home = current.kind === "home";
+  if (home && action === "collect") return pause();
 
   const snapshot = await page
     .evaluate(
@@ -216,7 +210,7 @@ export async function inspect(
         selectors: site.selectors,
         intent: reader || home ? action : "open",
         recovering: checkRecovery,
-        kind: detail ? "detail" : reader ? "list" : "other",
+        kind: current.kind,
         expectedUrl: url.href,
         entry:
           action === "status" && reader
@@ -243,37 +237,34 @@ export async function inspect(
       listings: [],
     };
   if (snapshot === "restricted") return pause("原窗口提示访问受限，请暂停并检查原站。");
-  if (login || snapshot === "login") return pause("请在原窗口完成登录后确认。");
-  if (detail)
+  if (current.kind === "login" || snapshot === "login") return pause("请在原窗口登录后确认。");
+  if (current.kind === "detail")
     return { report: { platform, state: "ready", message: "已打开房源详情。" }, listings: [] };
-  if (!reader && !home) return pause();
+  if (current.kind === "other") return pause();
   if (snapshot === "clipped") return pause("请拉宽原窗口后手动点击「登录」。");
   if (snapshot === "clicked" || snapshot === "manual") {
     const opened =
       snapshot === "clicked" &&
       (await waitForVisible(page.getByText(/^(扫码登录|短信登录|密码登录)$/), 4000));
-    return pause(
-      opened
-        ? "已打开登录弹窗。请在原站完成登录后确认。"
-        : "未检测到登录弹窗，请在原窗口检查是否已登录。",
-    );
+    return pause(opened ? "已打开登录弹窗。请在原站完成登录后确认。" : "请在原窗口检查登录状态。");
   }
-  if (!Array.isArray(snapshot)) {
-    if (typeof snapshot === "object" && (!reader || !snapshot.links.some(reader.detailUrl)))
-      return verificationPrompt(platform, "waiting");
-    const report: PageReport = {
-      platform,
-      state: "ready",
-      message: reader ? "已打开列表。" : "已打开平台首页。",
-    };
-    if (snapshot === "signedIn" || snapshot === "signedOut") report.account = snapshot;
-    return { report, listings: [] };
+  if (typeof snapshot === "object") {
+    if (!reader) return pause();
+    if (Array.isArray(snapshot)) {
+      const listings = snapshot.map(reader.read).filter((item) => item !== undefined);
+      if (checkRecovery && !listings.length) return verificationPrompt(platform, "waiting");
+      const report: PageReport = listings.length
+        ? { platform, state: "ready", message: "已读取" }
+        : { platform, state: "unrecognized", message: "未识别到房源，请检查列表。" };
+      return { report, listings };
+    }
+    if (!snapshot.links.some(reader.detailUrl)) return verificationPrompt(platform, "waiting");
   }
-  if (!reader) return pause();
-  const listings = snapshot.map(reader.read).filter((item) => item !== undefined);
-  if (checkRecovery && !listings.length) return verificationPrompt(platform, "waiting");
-  const report: PageReport = listings.length
-    ? { platform, state: "ready", message: "已读取" }
-    : { platform, state: "unrecognized", message: "未识别到房源，请检查列表。" };
-  return { report, listings };
+  const report: PageReport = {
+    platform,
+    state: "ready",
+    message: reader ? "已打开列表。" : "已打开平台首页。",
+  };
+  if (snapshot === "signedIn" || snapshot === "signedOut") report.account = snapshot;
+  return { report, listings: [] };
 }
