@@ -73,10 +73,10 @@ function Comparison(
   props: ReaderProps & { shared: string | undefined; detailed: boolean; toTop: () => void },
 ) {
   const position = props.position;
-  const [query, setQuery] = createSignal(position.query ?? "");
+  const [search, setSearch] = createSignal(position.query ?? "");
   const [limit, setLimit] = createSignal(position.limit ?? 20);
   const [order, setOrder] = createSignal(position.order ?? "rank");
-  const [filter, setFilter] = createSignal(position.filter ?? "all");
+  const [requestedFilter, setRequestedFilter] = createSignal(position.filter ?? "all");
   const [selected, setSelected] = createSignal<string>();
   const items = () => props.report.items;
   const collected = () => !!props.report.capture;
@@ -86,6 +86,16 @@ function Comparison(
     startResults();
   }
   const sources = createMemo(() => [...Map.groupBy(items(), (item) => item.listing.platform)]);
+  // A removal can hide a control or drop the selected platform from its options.
+  const multiple = () => items().length > 1;
+  const query = () => (multiple() ? search() : "");
+  const filter = createMemo(() => {
+    if (!multiple() || !props.detailed) return "all";
+    const value = requestedFilter();
+    if (value.startsWith("platform:") && !sources().some(([id]) => value === "platform:" + id))
+      return "all";
+    return value;
+  });
   const removed = () => props.report.size - items().length;
   const matches = createMemo(() => {
     const needle = query().trim().toLowerCase();
@@ -220,7 +230,7 @@ function Comparison(
             {(query().trim() || filter() !== "all") && " / " + items().length}
           </span>
         </h3>
-        <Show when={items().length > 1}>
+        <Show when={multiple()}>
           <label class="search">
             <Search />
             <input
@@ -230,7 +240,7 @@ function Comparison(
               value={query()}
               onInput={(event) => {
                 position.query = event.currentTarget.value;
-                setQuery(position.query);
+                setSearch(position.query);
                 startResults();
               }}
             />
@@ -241,7 +251,7 @@ function Comparison(
               value={filter()}
               onChange={(e) => {
                 position.filter = e.currentTarget.value;
-                setFilter(position.filter);
+                setRequestedFilter(position.filter);
                 startResults();
               }}
             >

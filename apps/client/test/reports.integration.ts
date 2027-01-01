@@ -85,6 +85,54 @@ test("a saved collection opens its report and a later analysis can be read and a
   assert.deepEqual(requests, ["https://hz.5i5j.com/zufang/"]);
 });
 
+test("removing the last match cannot leave a hidden report filter active", async () => {
+  using db = new Catalog(":memory:");
+  const second = {
+    ...listing,
+    url: "https://hz.lianjia.com/zufang/HZ102.html",
+    title: "整租 · 临平",
+  };
+  const third = {
+    ...listing,
+    platform: "5i5j",
+    url: "https://hz.5i5j.com/zufang/103.html",
+    title: "整租 · 滨江",
+  };
+  const homes = [listing, second, third];
+  db.save(homes);
+  db.publish({
+    title: "三套整租",
+    summary: "先看西湖",
+    caveat: "挂牌月租",
+    candidates: homes.map(({ url }) => ({ url, reason: "近地铁", terms: { monthlyFee: 100 } })),
+  });
+  await using app = await desktop(db);
+  const { page, button } = app;
+  async function remove(title: string) {
+    await button(title).click();
+    await button("移出房源库").click();
+    await button("确认删除房源和租金记录").click();
+  }
+  await button("找房报告").click();
+  const filter = page.getByLabel("筛选候选");
+  await filter.selectOption("platform:5i5j");
+  await remove(third.title);
+  await page.getByText(/1 套已移出/).waitFor();
+  assert.equal(await filter.inputValue(), "all");
+  await button(second.title).waitFor();
+
+  const search = page.getByLabel("搜索报告内房源");
+  await search.fill("西湖");
+  await remove(listing.title);
+  await page.getByText(/2 套已移出/).waitFor();
+  assert.equal(db.reports().report?.items.length, 1);
+  await button(second.title).waitFor();
+  assert.equal(await search.count(), 0);
+  await button("全部房源").click();
+  await button("找房报告").click();
+  await page.locator(".candidates").getByText(second.title).waitFor();
+});
+
 test("opening a report source reuses the signed-in session and preserves the report", async (t) => {
   const {
     db,
