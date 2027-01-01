@@ -284,14 +284,10 @@ function App() {
                     value={query().maxRent ?? ""}
                     placeholder="挂牌上限"
                     title="挂牌月租上限，不含服务费和中介费"
-                    onInput={(e) =>
-                      filter(
-                        "maxRent",
-                        e.currentTarget.valueAsNumber > 0
-                          ? e.currentTarget.valueAsNumber
-                          : undefined,
-                      )
-                    }
+                    onInput={({ currentTarget: input }) => {
+                      if (input.reportValidity())
+                        filter("maxRent", input.value ? input.valueAsNumber : undefined);
+                    }}
                   />
                   <span>元</span>
                 </label>

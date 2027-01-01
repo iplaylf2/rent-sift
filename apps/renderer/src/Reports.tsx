@@ -240,7 +240,7 @@ export function Reports(props: {
                       type="search"
                       value={query()}
                       aria-label="搜索报告"
-                      placeholder="搜索标题或报告编号"
+                      placeholder="搜索标题或编号，如 #6"
                       onInput={(e) => filter(e.currentTarget.value, kind())}
                     />
                   </label>

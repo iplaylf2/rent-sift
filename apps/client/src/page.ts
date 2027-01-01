@@ -225,7 +225,7 @@ export async function inspect(
 
   if (page.isClosed())
     return {
-      report: { platform, state: "unavailable", message: "列表窗口已关闭。" },
+      report: { platform, state: "unavailable", message: "原窗口已关闭。" },
       listings: [],
     };
   if (!snapshot || page.url() !== url.href) return pause();

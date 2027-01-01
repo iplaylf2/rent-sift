@@ -83,7 +83,14 @@ test("subway lists accept regular rental details and keep non-monthly prices unk
   ]) {
     assert.equal(read({ ...card, href }), undefined);
   }
-  for (const price of ["面议", "200元/天", "3000-4500元/月", "", "0元/月"]) {
+  for (const price of [
+    "面议",
+    "200元/天",
+    "3000-4500元/月",
+    "",
+    "0元/月",
+    "9007199254740992元/月",
+  ]) {
     assert.equal(read({ ...card, price })?.monthlyRent, null);
   }
 });

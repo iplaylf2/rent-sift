@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 
 import { type } from "arktype";
 
+import { assets } from "../src/assets.ts";
 import { version } from "../src/version.ts";
 import { buildUI } from "./ui.ts";
 
@@ -166,8 +167,8 @@ assert.partialDeepStrictEqual(JSON.parse(response), {
   id: 1,
   result: { serverInfo: { name: "rent-sift", version } },
 });
-for (const file of ["index.html", "app.js", "commands.js", "app.css", "licenses.md"])
-  assert.ok(existsSync(join(unpacked, "ui", file)));
+for (const [file] of assets.values()) assert.ok(existsSync(join(unpacked, "ui", file)), file);
+assert.ok(existsSync(join(unpacked, "ui", "licenses.md")));
 execFileSync(
   command,
   [
@@ -181,7 +182,6 @@ execFileSync(
   using db = new Catalog();
   db.search();
 
-  // Exercise Windows named pipes and Unix sockets without launching Chromium.
   const action = { verification: "lianjia" };
   let received;
   const stop = await browserChannel(dataDirectory()).listen(async message => {

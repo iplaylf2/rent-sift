@@ -8,7 +8,7 @@ import { type Listing, listingsByUrl, type Preferences, preferences } from "@ren
 import { type } from "arktype";
 
 import { readBrief, tables, writeBrief } from "./brief-store.ts";
-import { type capture, draft } from "./briefs.ts";
+import type { capture, draft } from "./briefs.ts";
 import * as rows from "./report.ts";
 
 export function dataDirectory() {
@@ -95,7 +95,6 @@ function selection(query: Search) {
   return { from: `FROM current_listing${where}`, values };
 }
 
-// A saved row may be quoted again. Only bind the new observation, never catalog metadata.
 const observation = rows.snapshot.onUndeclaredKey("delete");
 const insertListing = `
   INSERT INTO listing(url, platform, city, title, details, monthlyRent, rentalType, bedrooms, firstSeen, lastSeen)
@@ -226,14 +225,14 @@ export class Catalog {
       const state = this.#db
         .prepare("SELECT nextOpen, blockedUntil FROM access WHERE platform = ?")
         .get(platform);
-      if (state?.blockedUntil) return null;
+      if (state?.blockedUntil) return { blockedUntil: Number(state.blockedUntil) };
       const wait = Number(state?.nextOpen ?? 0) - now;
-      if (wait > 0) return wait;
+      if (wait > 0) return { wait };
       this.#db
         .prepare(`INSERT INTO access(platform, nextOpen) VALUES (?, ?)
         ON CONFLICT(platform) DO UPDATE SET nextOpen=excluded.nextOpen`)
         .run(platform, now + interval);
-      return 0;
+      return undefined;
     });
   }
 
@@ -288,7 +287,6 @@ export class Catalog {
   }
 
   publish(input: typeof draft.infer) {
-    draft.assert(input);
     return this.#transaction("BEGIN IMMEDIATE", () => writeBrief(this.#db, input));
   }
 

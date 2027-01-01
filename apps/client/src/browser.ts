@@ -9,7 +9,6 @@ import { PageMonitor } from "./monitor.ts";
 import { handoff, waitForVisible } from "./page.ts";
 import { browserProfile } from "./profile.ts";
 
-const navigationInterval = 5_000;
 type BrowserProfile = ReturnType<typeof browserProfile>;
 
 function verificationHold(platform: string) {
@@ -101,8 +100,7 @@ export class RentalBrowser {
     mode: "open" | "login" | "detail",
   ): Promise<PageReport> {
     const platform = site.id;
-    const login = mode === "login";
-    const action = login ? "login" : "open";
+    const action = mode === "detail" ? "open" : mode;
     const limit = this.access.limit(platform);
     if (limit) return limit;
     if (this.#opening) {
@@ -142,7 +140,7 @@ export class RentalBrowser {
             ? current.origin === target.origin && current.pathname === target.pathname
             : kind !== "detail" &&
               (kind === "home"
-                ? login && current.origin === target.origin
+                ? mode === "login" && current.origin === target.origin
                 : this.#requested.get(tab)?.url === target.href || current.href === target.href);
         if (mode === "detail" && !same && kind === "detail") {
           // Leave manually opened tabs and user navigations alone.
@@ -154,17 +152,8 @@ export class RentalBrowser {
           return report;
         }
       }
-      const remaining = this.#catalog().reserveNavigation(platform, Date.now(), navigationInterval);
-      if (remaining === null) return this.access.limit(platform) ?? handoff(platform);
-      if (remaining > 0) {
-        const retryAfterSeconds = Math.ceil(remaining / 1000);
-        return {
-          platform,
-          state: "busy",
-          retryAfterSeconds,
-          message: `打开过于频繁，请等 ${retryAfterSeconds} 秒。`,
-        };
-      }
+      const blocked = this.access.reserve(platform);
+      if (blocked) return blocked;
 
       const first = context.pages()[0];
       const page =
@@ -193,7 +182,7 @@ export class RentalBrowser {
         );
       }
       if (
-        login &&
+        mode === "login" &&
         page.url() === target.href &&
         !this.access.limit(platform) &&
         !this.#monitor.pending.has(page)

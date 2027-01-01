@@ -16,9 +16,7 @@ const sharedListing = snapshot.narrow((item) => {
   return (
     source?.site.id === item.platform &&
     source.site.city(source.url) === item.city &&
-    item.title.trim().length > 0 &&
     [item.title, item.details].every((text) => text.isWellFormed() && !text.includes("\0")) &&
-    (item.monthlyRent === null || item.monthlyRent <= Number.MAX_SAFE_INTEGER) &&
     item.lastSeen >= 0 &&
     item.lastSeen <= Date.now()
   );

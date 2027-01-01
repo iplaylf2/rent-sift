@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { Catalog } from "@rent-sift/catalog";
+import { draft as reportDraft } from "@rent-sift/catalog/briefs";
 import type { Listing } from "@rent-sift/rentals";
 import { test, vi } from "vitest";
 
@@ -133,19 +134,18 @@ test("desktop and MCP reserve navigation and share the longest cooldown per plat
   const path = join(dir.path, "catalog.sqlite3");
   using desktop = new Catalog(path);
   using mcp = new Catalog(path);
-  assert.equal(desktop.reserveNavigation("a", 1000, 5000), 0);
-  assert.equal(mcp.reserveNavigation("a", 2000, 5000), 4000);
+  assert.equal(desktop.reserveNavigation("a", 1000, 5000), undefined);
+  assert.deepEqual(mcp.reserveNavigation("a", 2000, 5000), { wait: 4000 });
   mcp.pause("a", 90000);
   desktop.pause("a", 65000);
-  assert.equal(desktop.blockedUntil("a"), 90000);
-  assert.equal(mcp.reserveNavigation("a", 6000, 5000), null);
+  assert.deepEqual(mcp.reserveNavigation("a", 6000, 5000), { blockedUntil: 90000 });
   assert.throws(() => desktop.confirmResume("a", 89999), /冷却/);
   using reopened = new Catalog(path);
-  assert.equal(reopened.reserveNavigation("a", 90000, 5000), null);
+  assert.deepEqual(reopened.reserveNavigation("a", 90000, 5000), { blockedUntil: 90000 });
   reopened.confirmResume("a", 90000);
   assert.equal(mcp.blockedUntil("a"), 0);
-  assert.equal(desktop.reserveNavigation("b", 6000, 5000), 0);
-  assert.equal(desktop.reserveNavigation("a", 90000, 5000), 0);
+  assert.equal(desktop.reserveNavigation("b", 6000, 5000), undefined);
+  assert.equal(desktop.reserveNavigation("a", 90000, 5000), undefined);
 });
 
 test(
@@ -293,34 +293,6 @@ test("daily analyses keep immutable versions, independent reports and capture re
   assert.equal(db.search({ reportId: second }).metrics.total, 1);
 });
 
-test("publication checks each commute before storing a new version", () => {
-  using db = new Catalog(":memory:");
-  const homes = [listing(1, 3100), listing(2, 3400)];
-  db.save(homes);
-  type Candidate = Parameters<Catalog["publish"]>[0]["candidates"][number];
-  const publish = (terms: NonNullable<Candidate["terms"]>) =>
-    db.publish({
-      title: "通勤",
-      summary: "候选",
-      caveat: "站距待核",
-      candidates: homes.map(({ url }, index) => ({
-        url,
-        reason: "近地铁",
-        terms: index ? terms : {},
-      })),
-    });
-  assert.throws(() => publish({ meters: 0 }), /candidates\[1\]\.terms\.station/);
-  assert.throws(
-    () => publish({ station: "起点", transfers: 0 }),
-    /candidates\[1\]\.terms\.destination/,
-  );
-  assert.throws(() => publish({ destination: "终点", route: "直达" }), /terms\.station/);
-  assert.equal(db.reports().history.length, 0);
-  publish({ station: "起点", meters: 0 });
-  publish({ station: "起点", destination: "终点", transfers: 0 });
-  assert.equal(db.reports().history[0]?.versions.length, 1);
-});
-
 test("v3 migration rolls back on failure and preserves historical quotes on the next open", () => {
   using dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-upgrade-"));
   const path = join(dir.path, "catalog.sqlite3");
@@ -329,12 +301,14 @@ test("v3 migration rolls back on failure and preserves historical quotes on the 
   {
     using db = new Catalog(path);
     db.save([home]);
-    db.publish({
-      title: "旧版报告",
-      summary: "一套",
-      caveat: "待核",
-      candidates: [{ url: home.url, reason: "近地铁", terms }],
-    });
+    db.publish(
+      reportDraft.assert({
+        title: "旧版报告",
+        summary: "一套",
+        caveat: "待核",
+        candidates: [{ url: home.url, reason: "近地铁", terms }],
+      }),
+    );
     db.save([{ ...home, monthlyRent: 4000 }]);
   }
   using raw = new DatabaseSync(path);

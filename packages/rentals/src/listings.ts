@@ -3,14 +3,16 @@ import { type, type Traversal } from "arktype";
 import { rentalTypes } from "./text.ts";
 
 const rentalTypeSchema = type.enumerated(...rentalTypes);
-const positiveInt = type("number.integer > 0 & number.safe");
+export const count = type("number.integer >= 0 & number.safe");
+export const rent = type("number > 0 & number.safe");
+export const positiveInt = type("number.integer > 0 & number.safe");
 const text = type(/\S/).pipe(type("string.trim"));
 
 const rental = type({
   city: "string > 0",
-  title: "string > 0",
+  title: type(/\S/),
   details: "string",
-  monthlyRent: "number > 0 | null",
+  monthlyRent: rent.or("null"),
   rentalType: rentalTypeSchema.or("null"),
   bedrooms: positiveInt.or("null"),
 });
@@ -60,7 +62,7 @@ const trip = type({
   destination: text.configure({ message: "请填写通勤目的地或移除该项。" }),
   "priority?": positiveInt.describe("1 最重要，留空不排序"),
   "maxMinutes?": positiveInt,
-  "maxTransfers?": "number.integer >= 0 & number.safe",
+  "maxTransfers?": count,
 });
 
 export const preferences = type({

@@ -68,7 +68,7 @@ export function VerificationNotice(props: { check?: () => void; tabs?: Tab[] | u
           <ShieldAlert />
           <div>
             <strong>{pending().map(platformName).join("、")} · 检测到验证提示</strong>
-            <div>{failure() || "请在原站验证。"}</div>
+            {failure() && <div>{failure()}</div>}
           </div>
           <For each={pending()}>
             {(platform) => (

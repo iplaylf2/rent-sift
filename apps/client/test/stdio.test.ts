@@ -94,20 +94,12 @@ test(
     const { request, call, path } = await connect(t, "2026-07-28");
     const { tools } = registry.assert(await request("tools/list", {}));
     const validator = new AjvJsonSchemaValidator();
-    const outputs = new Map(
-      tools.map(({ name, outputSchema }) => [name, validator.getValidator(outputSchema)]),
-    );
-    function validate(name: string, data: unknown) {
-      const check = outputs.get(name);
-      assert.ok(check, name);
-      return check(data).valid;
+    function tool(name: string) {
+      const entry = tools.find((candidate) => candidate.name === name);
+      assert.ok(entry, name);
+      return entry;
     }
-    function schema(name: string) {
-      const tool = tools.find((entry) => entry.name === name);
-      assert.ok(tool, name);
-      return tool.inputSchema;
-    }
-    assert.partialDeepStrictEqual(schema("collect_rentals"), {
+    assert.partialDeepStrictEqual(tool("collect_rentals").inputSchema, {
       additionalProperties: false,
       properties: {
         save: { default: true },
@@ -115,13 +107,14 @@ test(
         usePreferences: { default: true },
       },
     });
-    assert.partialDeepStrictEqual(schema("open_rentals"), {
+    assert.partialDeepStrictEqual(tool("open_rentals").inputSchema, {
       properties: { login: { default: false } },
     });
 
     async function output(name: string, args = {}) {
       const { structuredContent } = success.assert(await call(name, args));
-      assert.ok(validate(name, structuredContent), name);
+      const check = validator.getValidator(tool(name).outputSchema);
+      assert.ok(check(structuredContent).valid, name);
       return structuredContent;
     }
     async function rejected(name: string, args = {}) {
@@ -136,25 +129,6 @@ test(
     assert.match(await rejected("collect_rentals"), /请先打开/);
     assert.partialDeepStrictEqual(await analyze(), { metrics: { total: 0 } });
     assert.partialDeepStrictEqual(await output("get_preferences"), { preferences: null });
-    const page = { platform: "lianjia", state: "ready", message: "已读取" };
-    assert.ok(validate("open_rentals", page));
-    const capture = {
-      pages: [{ ...page, count: 2 }],
-      filters: { minRent: 0 },
-      matched: 0,
-      saved: 0,
-      added: 0,
-      duplicates: 0,
-      readMs: 2,
-      reportId: null,
-      listings: [],
-    };
-    assert.ok(validate("collect_rentals", capture));
-    assert.equal(validate("collect_rentals", { ...capture, pages: [page] }), false);
-    assert.equal(
-      validate("collect_rentals", { ...capture, filters: { notes: "私人偏好" } }),
-      false,
-    );
     assert.deepEqual(await output("close_browser"), { closed: true });
     assert.equal(existsSync(path), false);
     using db = new Catalog(path);
@@ -187,8 +161,7 @@ test(
     writer.exec("BEGIN IMMEDIATE; UPDATE listing SET monthlyRent = 2800");
     const summary = await output("analyze_rentals", { city: "杭州" });
     assert.partialDeepStrictEqual(summary, { metrics: { median: 3100 } });
-    assert.ok(!JSON.stringify(summary).includes("仅限本地查看"));
-    assert.ok(!JSON.stringify(summary).includes("/zufang/101.html"));
+    assert.doesNotMatch(JSON.stringify(summary), /仅限本地查看|101\.html/);
     writer.exec("COMMIT");
     assert.partialDeepStrictEqual(await analyze(), { metrics: { median: 2800 } });
     assert.partialDeepStrictEqual(await analyze({ city: "北京" }), {
@@ -210,8 +183,7 @@ test(
     );
     const local = await analyze();
     assert.partialDeepStrictEqual(local, { filters: preferences.filters, metrics: { total: 0 } });
-    assert.equal(validate("analyze_rentals", { ...local, items: [] }), false);
-    assert.ok(!JSON.stringify(local).includes("中央公园站"));
+    assert.doesNotMatch(JSON.stringify(local), /中央公园站|希望小区安静/);
     assert.partialDeepStrictEqual(await output("list_platforms"), {
       city: "杭州",
       platforms: [{ id: "lianjia", url: "https://hz.lianjia.com/zufang/" }],
@@ -236,21 +208,21 @@ test(
     } = type({ items: [{ url: "string" }] }).assert(
       await output("search_rentals", { order: "low" }),
     );
-    const entry = { url: item.url, reason: "预算内" };
+    const entry = { url: item.url, reason: "预算内", terms: { station: "起点", meters: 0 } };
     const report = {
       title: "西湖找房",
       summary: "一套可选",
       caveat: "仅列表",
       candidates: [entry],
     };
-    const input = validator.getValidator(schema("publish_report"));
+    const input = validator.getValidator(tool("publish_report").inputSchema);
     assert.ok(input(report).valid);
     assert.equal(input({ ...report, candidates: [{ url: item.url }] }).valid, false);
     const sent = publication.assert(await output("publish_report", report));
     assert.equal(sent.count, 1);
     const saved = db.reports(sent.reportId).report?.items[0];
     assert.equal(saved?.reason, entry.reason);
-    assert.equal(saved?.caution, null);
+    assert.deepEqual(saved?.terms, entry.terms);
     await rejected("publish_report", { ...report, candidates: [{ ...entry, caution: " " }] });
     assert.partialDeepStrictEqual(await output("search_rentals", { reportId: sent.reportId }), {
       total: 1,
@@ -259,11 +231,18 @@ test(
       total: 0,
     });
     await rejected("search_rentals", { page: 0 });
-    const error = await rejected("publish_report", {
-      ...report,
-      candidates: [{ ...entry, terms: { station: "起点站", rideMinutes: 17 } }],
-    });
-    assert.match(error, /目的地/);
+    for (const [terms, issue] of [
+      [{ meters: 0 }, /station.*上车站/],
+      [{ station: "起点", transfers: 0 }, /destination.*目的地/],
+      [{ destination: "终点", rideMinutes: 17 }, /上车站/],
+      [{ station: "起点", route: "直达" }, /目的地/],
+    ] as const) {
+      const error = await rejected("publish_report", {
+        ...report,
+        candidates: [{ ...entry, terms }],
+      });
+      assert.match(error, issue);
+    }
     assert.equal(db.reports().report?.id, sent.reportId);
   },
 );

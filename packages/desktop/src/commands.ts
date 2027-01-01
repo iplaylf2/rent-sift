@@ -6,12 +6,11 @@ import {
   collectedPages,
   pageReport,
 } from "@rent-sift/platforms/browser";
-import { filters, preferences } from "@rent-sift/rentals";
+import { count, filters, positiveInt, preferences } from "@rent-sift/rentals";
 import { type } from "arktype";
 
-const count = type("number.integer >= 0 & number.safe");
 const byUrl = type({ "+": "reject", url: "string.url" });
-const byId = type({ "+": "reject", id: "number.integer > 0 & number.safe" });
+const byId = type({ "+": "reject", id: positiveInt });
 const saved = preferences.or("null");
 const empty = type({ "+": "reject" });
 
@@ -57,7 +56,7 @@ const definitions = {
       pages: collectedPages,
       saved: count,
       added: count,
-      reportId: count.or("null"),
+      reportId: positiveInt.or("null"),
     }),
   },
 };

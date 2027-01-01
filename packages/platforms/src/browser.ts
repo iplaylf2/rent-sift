@@ -1,8 +1,8 @@
+import { count } from "@rent-sift/rentals";
 import { type } from "arktype";
 
 import { platforms } from "./platforms.ts";
 
-const count = type("number.integer >= 0 & number.safe");
 export const byPlatform = type({
   "+": "reject",
   platform: type.enumerated(...platforms.map(({ id }) => id)),

@@ -46,7 +46,7 @@ test("a login redirect pauses the site and the user can return to the same tab",
     initial.listings?.map((item) => item.details),
     ["朝阳 / 50㎡"],
   );
-  assert.ok(!JSON.stringify(initial).includes("private"));
+  assert.doesNotMatch(JSON.stringify(initial), /private/);
   assert.equal((await client.open(woaiwojia)).state, "needs_human");
   assert.equal(requests.length, 3);
 
@@ -269,11 +269,13 @@ test("only the managed detail tab is reused and delayed challenges take focus on
     timeout: 5000,
   });
   await assert.rejects(reader.focusVerification("lianjia"), /待验证/);
-  vi.spyOn(db, "reserveNavigation").mockReturnValue(0);
+  const now = Date.now();
+  using clock = vi.spyOn(Date, "now").mockReturnValue(now + 60_000);
   await client.openListing(second);
   assert.equal(managed.url(), second);
   assert.equal(managed.context().pages().length, 2);
   await managed.goto(lianjia + "BJ888.html");
+  clock.mockReturnValue(now + 120_000);
   await client.openListing(third);
   assert.equal(managed.url(), lianjia + "BJ888.html");
   assert.equal(manual.url(), lianjia + "BJ999.html");
@@ -300,7 +302,8 @@ test("a pause during focus keeps the original detail tab and sends no navigation
     })),
   );
   await client.openListing(first);
-  vi.spyOn(db, "reserveNavigation").mockReturnValue(0);
+  using clock = vi.spyOn(Date, "now");
+  clock.mockReturnValue(Date.now() + 60_000);
   vi.spyOn(pageAt(), "bringToFront").mockImplementationOnce(async () => {
     db.pause("lianjia", Date.now() + 60_000);
   });

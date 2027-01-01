@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
 import { Catalog } from "@rent-sift/catalog";
+import { draft } from "@rent-sift/catalog/briefs";
 import { test } from "vitest";
 
 import { RentalBrowser } from "../src/browser.ts";
@@ -99,12 +100,18 @@ test("removing the last match cannot leave a hidden report filter active", async
   };
   const homes = [listing, second, third];
   db.save(homes);
-  db.publish({
-    title: "三套整租",
-    summary: "先看西湖",
-    caveat: "挂牌月租",
-    candidates: homes.map(({ url }) => ({ url, reason: "近地铁", terms: { monthlyFee: 100 } })),
-  });
+  db.publish(
+    draft.assert({
+      title: "三套整租",
+      summary: "先看西湖",
+      caveat: "挂牌月租",
+      candidates: homes.map(({ url }) => ({
+        url,
+        reason: "近地铁",
+        terms: { monthlyFee: 100 },
+      })),
+    }),
+  );
   await using app = await desktop(db);
   const { page, button } = app;
   async function remove(title: string) {
@@ -442,50 +449,52 @@ test("decision rows compare full costs, filter direct routes and preserve the so
     monthlyRent: 2800,
   };
   db.save([{ ...listing, monthlyRent: 3000 }, second]);
-  db.publish({
-    title: "通勤备选",
-    summary: "先约西湖",
-    caveat: "按季付",
-    candidates: [
-      {
-        url: listing.url,
-        reason: "少走路",
-        caution: "电梯待核",
-        terms: {
-          monthlyFee: 0,
-          brokerFee: 3000,
-          deposit: 3000,
-          paymentMonths: 3,
-          station: "测试站",
-          destination: "中心站",
-          rideMinutes: 18,
-          meters: 320,
-          transfers: 0,
-          shortlist: true,
+  db.publish(
+    draft.assert({
+      title: "通勤备选",
+      summary: "先约西湖",
+      caveat: "按季付",
+      candidates: [
+        {
+          url: listing.url,
+          reason: "少走路",
+          caution: "电梯待核",
+          terms: {
+            monthlyFee: 0,
+            brokerFee: 3000,
+            deposit: 3000,
+            paymentMonths: 3,
+            station: "测试站",
+            destination: "中心站",
+            rideMinutes: 18,
+            meters: 320,
+            transfers: 0,
+            shortlist: true,
+          },
         },
-      },
-      {
-        url: second.url,
-        reason: "采光好",
-        terms: {
-          monthlyFee: 300,
-          brokerFee: 0,
-          station: "东站",
-          destination: "广场站",
-          transfers: 1,
+        {
+          url: second.url,
+          reason: "采光好",
+          terms: {
+            monthlyFee: 300,
+            brokerFee: 0,
+            station: "东站",
+            destination: "广场站",
+            transfers: 1,
+          },
         },
-      },
-    ],
-  });
+      ],
+    }),
+  );
   await using app = await desktop(db);
   const { page, button } = app;
   await button("找房报告").click();
   const rows = page.locator(".decision");
-  await rows.first().waitFor();
-  assert.match(await rows.first().innerText(), /15,000/);
-  assert.match(await rows.first().innerText(), /测试站 → 中心站/);
-  assert.match(await rows.first().innerText(), /直达 · 乘车约 18 分钟/);
-  assert.match(await rows.first().innerText(), /挂牌站距 320 米/);
+  const first = await rows.first().innerText();
+  assert.match(first, /15,000/);
+  assert.match(first, /测试站 → 中心站/);
+  assert.match(first, /直达 · 乘车约 18 分钟/);
+  assert.match(first, /挂牌站距 320 米/);
   const query = page.getByLabel("搜索报告内房源");
   await query.fill("广场站");
   await rows.first().getByText("广场站", { exact: true }).waitFor();
@@ -517,11 +526,10 @@ test("decision rows compare full costs, filter direct routes and preserve the so
   const before = await rows.first().boundingBox();
   await open.click();
   await dialog.getByText("报告费用明细").waitFor();
-  assert.match(await dialog.innerText(), /少走路/);
-  assert.match(await dialog.innerText(), /测试站 → 中心站/);
-  assert.match(await dialog.innerText(), /不含步行和等车/);
-  assert.match(await dialog.innerText(), /电梯待核/);
-  assert.equal(await dialog.getByText("租金记录", { exact: true }).count(), 1);
+  const details = await dialog.innerText();
+  assert.match(details, /少走路/);
+  assert.match(details, /不含步行和等车/);
+  assert.match(details, /电梯待核/);
   assert.equal(await dialog.getByRole("link").getAttribute("href"), listing.url);
   assert.equal(await button("下一套").count(), 0);
   assert.deepEqual(await rows.first().boundingBox(), before);

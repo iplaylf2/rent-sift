@@ -3,8 +3,20 @@ import { platforms } from "@rent-sift/platforms";
 import type { PageReport } from "@rent-sift/platforms/browser";
 
 const minimumBackoff = 60_000;
+const navigationInterval = 5_000;
 
-// The shared deadline records both the earliest possible confirmation and the pending pause.
+function limited(platform: string, until: number): PageReport {
+  const retryAfterSeconds = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+  return {
+    platform,
+    state: "rate_limited",
+    retryAfterSeconds,
+    message: retryAfterSeconds
+      ? `平台限流，请至少等待 ${retryAfterSeconds} 秒，再手动检查原窗口。`
+      : "平台限流，采集已暂停。请在原站处理后确认。",
+  };
+}
+
 export class PlatformAccess {
   #catalog: () => Catalog;
   #unsaved = new Map<string, number>();
@@ -45,15 +57,19 @@ export class PlatformAccess {
 
   limit(platform: string, db = this.#catalog()): PageReport | undefined {
     const until = Math.max(this.#unsaved.get(platform) ?? 0, db.blockedUntil(platform));
-    if (!until) return undefined;
-    const retryAfterSeconds = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+    return until ? limited(platform, until) : undefined;
+  }
+
+  reserve(platform: string): PageReport | undefined {
+    const result = this.#catalog().reserveNavigation(platform, Date.now(), navigationInterval);
+    if (!result) return undefined;
+    if ("blockedUntil" in result) return limited(platform, result.blockedUntil);
+    const retryAfterSeconds = Math.ceil(result.wait / 1000);
     return {
       platform,
-      state: "rate_limited",
+      state: "busy",
       retryAfterSeconds,
-      message: retryAfterSeconds
-        ? `平台限流，请至少等待 ${retryAfterSeconds} 秒，再手动检查原窗口。`
-        : "平台限流，采集已暂停。请在原站处理后确认。",
+      message: `打开过于频繁，请等 ${retryAfterSeconds} 秒。`,
     };
   }
 

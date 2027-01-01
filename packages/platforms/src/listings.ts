@@ -1,4 +1,4 @@
-import type { Listing } from "@rent-sift/rentals";
+import { type Listing, rent } from "@rent-sift/rentals";
 import { bedroomCount, rentalType } from "@rent-sift/rentals/text";
 
 import { platformPage } from "./platforms.ts";
@@ -8,8 +8,8 @@ type Card = { href: string; title: string; price: string; details: string };
 function monthlyRent(price: string) {
   const amount = /^(\d+(?:,\d{3})*(?:\.\d+)?)\s*元\s*\/\s*月$/.exec(price.trim())?.[1];
   if (!amount) return null;
-  const rent = Number(amount.replaceAll(",", ""));
-  return Number.isFinite(rent) && rent > 0 ? rent : null;
+  const value = Number(amount.replaceAll(",", ""));
+  return rent.allows(value) ? value : null;
 }
 
 type ListPage = Extract<ReturnType<typeof platformPage>, { kind: "list" }>;

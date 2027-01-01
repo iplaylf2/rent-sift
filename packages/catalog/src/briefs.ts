@@ -1,17 +1,16 @@
-import { filters, listing } from "@rent-sift/rentals";
+import { count, filters, listing, positiveInt } from "@rent-sift/rentals";
 import { type } from "arktype";
 
 import { savedListing } from "./report.ts";
 
-const count = type("number.integer >= 0 & number.safe");
 const text = type(/\S/);
 const amount = type("number >= 0");
 const terms = type({
   "+": "reject",
-  "monthlyFee?": amount.describe("每月固定附加费"),
+  "monthlyFee?": amount.describe("固定月费"),
   "brokerFee?": amount.describe("一次性中介费"),
   "deposit?": amount.describe("押金"),
-  "paymentMonths?": type("number.integer > 0 & number.safe").describe("首期支付的月数"),
+  "paymentMonths?": positiveInt.describe("首期月数"),
   "area?": "number > 0",
   "floor?": text.describe("楼层与电梯"),
   "available?": text.describe("挂牌入住日或随时入住"),
@@ -23,22 +22,17 @@ const terms = type({
   "rideMinutes?": count.describe("车内分钟数，不含步行和等车，注明估算依据"),
   "shortlist?": type.boolean.describe("优先约看"),
 });
-// Archived reports can predate the endpoint requirements for new submissions.
-const submittedTerms = terms.narrow(
-  ({ station, destination, route, transfers, rideMinutes, meters }, ctx) => {
-    if (meters !== undefined && !station)
-      return ctx.reject({ relativePath: ["station"], message: "挂牌站距需注明上车站。" });
-    if (
-      (route !== undefined || transfers !== undefined || rideMinutes !== undefined) &&
-      (!station || !destination)
-    )
-      return ctx.reject({
-        relativePath: [station ? "destination" : "station"],
-        message: "线路、换乘或乘车时间需注明上车站和目的地。",
-      });
+const submittedTerms = terms
+  .narrow(({ station, destination, route, transfers, rideMinutes, meters }, ctx) => {
+    const journey = route !== undefined || transfers !== undefined || rideMinutes !== undefined;
+    if ((journey || meters !== undefined) && !station)
+      return ctx.reject({ relativePath: ["station"], message: "请注明上车站。" });
+    if (journey && !destination)
+      return ctx.reject({ relativePath: ["destination"], message: "请注明目的地。" });
     return true;
-  },
-);
+  })
+  .brand("submittedTerms");
+
 const candidate = type({
   "+": "reject",
   url: listing.get("url").describe("房源库中已有的详情链接"),
@@ -49,9 +43,9 @@ const candidate = type({
 
 export const draft = type({
   "+": "reject",
-  "target?": type("number.integer > 0 & number.safe | 'new'").describe(
-    "默认更新今日最新分析。指定报告编号可追加版本，new 另开报告",
-  ),
+  "target?": positiveInt
+    .or("'new'")
+    .describe("默认追加到今日最新分析，指定编号可更新旧报告，new 另开报告"),
   title: text,
   summary: text.describe("约看顺序、代价和改变选择的条件。更新时突出变化"),
   caveat: text.describe(

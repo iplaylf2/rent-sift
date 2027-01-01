@@ -1,4 +1,4 @@
-import { checkFilters, filterFields, listing } from "@rent-sift/rentals";
+import { checkFilters, count, filterFields, listing, positiveInt } from "@rent-sift/rentals";
 import { type } from "arktype";
 
 export const analysisFields = filterFields.merge({
@@ -11,14 +11,13 @@ export const analysisFields = filterFields.merge({
 export const searchFields = analysisFields.merge({
   "+": "reject",
   "order?": "'recent' | 'low' | 'high'",
-  "reportId?": type("number.integer > 0 & number.safe").describe("仅查该版本仍在库的房源"),
-  "page?": "number.integer > 0 & number.safe",
+  "reportId?": positiveInt.describe("仅查该版本仍在库的房源"),
+  "page?": positiveInt,
 });
 export const search = searchFields.filter(checkFilters);
 
 const rent = listing.get("monthlyRent");
 const integer = type("number.integer & number.safe");
-const count = type("number.integer >= 0 & number.safe");
 
 export const snapshot = listing.merge({ "+": "reject", lastSeen: integer });
 export const savedListing = snapshot.merge({

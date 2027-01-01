@@ -7,17 +7,12 @@ import { TraversalError } from "arktype";
 import { isCustomIssue } from "arktype/schema";
 import { chromium } from "patchright";
 
+import { assets } from "./assets.ts";
 import { RentalBrowser } from "./browser.ts";
 import { createDemo } from "./demo.ts";
 import { importListings } from "./sharing.ts";
 
 const origin = "https://rent-sift.invalid";
-const assets = new Map<string, [string, string]>([
-  ["/", ["index.html", "text/html; charset=utf-8"]],
-  ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
-  ["/commands.js", ["commands.js", "text/javascript; charset=utf-8"]],
-  ["/app.css", ["app.css", "text/css; charset=utf-8"]],
-]);
 
 export async function openDesktop(
   directory: string,

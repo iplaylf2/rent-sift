@@ -156,9 +156,7 @@ export function DecisionDetails(props: { item: Decision }) {
         </div>
       </dl>
       {"minimum" in props.item.cost && <small>≥ 表示已知费用小计。</small>}
-      {props.item.listing.monthlyRent !== props.item.rent && (
-        <p>现挂牌 {money(props.item.listing.monthlyRent)}，以上按报告当时报价计算。</p>
-      )}
+      {props.item.listing.monthlyRent !== props.item.rent && <p>费用按报告当时报价计算。</p>}
     </section>
   );
 }
