@@ -33,7 +33,11 @@ test("stars persist and history tracks price changes in order", () => {
     assert.equal(writer.save([{ ...record, monthlyRent: 3700 }, record], 10), 1);
     reader.star(record.url, true);
     writer.save([record], 20);
-    writer.save([listing(1, 3300)], 30);
+    const [previous] = reader.search().items;
+    assert.ok(previous);
+    const updated = { ...previous, monthlyRent: 3300, firstSeen: 1, starred: 0 };
+    writer.save([updated], 30);
+    assert.equal(updated.firstSeen, 1);
     assert.equal(writer.save([record], 25), 0);
     const report = reader.search({ starred: true, reduced: true });
     assert.equal(report.metrics.reductions, 1);
@@ -94,6 +98,20 @@ test("filtered summaries exclude unknown rents from price statistics", () => {
     ],
   );
   assert.equal(report.sources[0]?.median, 3500);
+  const query = {
+    city: "杭州",
+    platform: "alpha",
+    minRent: 0,
+    keyword: "西苑",
+    starred: false,
+    reduced: false,
+  };
+  assert.equal(db.analyze(query).metrics.total, 2);
+  assert.deepEqual(
+    db.snapshots({ ...query, maxRent: 3200 }).map((item) => item.monthlyRent),
+    [3200],
+  );
+  assert.equal(db.search({ ...query, minRent: 3200, maxRent: 3200 }).metrics.total, 1);
   assert.equal(db.search({ platform: "alpha", maxRent: 3200 }).metrics.total, 1);
   assert.equal(db.search({ rentalType: "合租", bedrooms: 2 }).items[0]?.monthlyRent, 3200);
   assert.equal(db.search({ keyword: "%' OR 1=1 --" }).metrics.total, 0);
@@ -282,6 +300,37 @@ test("daily analyses keep immutable versions, independent reports and capture re
   db.deleteReport(final);
   assert.ok(db.reports().history.some((row) => row.id === second));
   assert.equal(db.search({ reportId: second }).metrics.total, 1);
+});
+
+test("publication checks each commute before storing a new version", () => {
+  using db = new Catalog(":memory:");
+  const homes = [listing(1, 3100), listing(2, 3400)];
+  db.save(homes);
+  const publish = (terms: {
+    station?: string;
+    destination?: string;
+    transfers?: number;
+    meters?: number;
+  }) =>
+    db.publish({
+      title: "通勤",
+      summary: "候选",
+      caveat: "站距待核",
+      candidates: homes.map(({ url }, index) => ({
+        url,
+        reason: "近地铁",
+        terms: index ? terms : {},
+      })),
+    });
+  assert.throws(() => publish({ meters: 0 }), /candidates\[1\]\.terms\.station/);
+  assert.throws(
+    () => publish({ station: "起点", transfers: 0 }),
+    /candidates\[1\]\.terms\.destination/,
+  );
+  assert.equal(db.reports().history.length, 0);
+  publish({ station: "起点", meters: 0 });
+  publish({ station: "起点", destination: "终点", transfers: 0 });
+  assert.equal(db.reports().history[0]?.versions.length, 1);
 });
 
 test("a comparison preserves original charges and cleans up with the candidate", () => {

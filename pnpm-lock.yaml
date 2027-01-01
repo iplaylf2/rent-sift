@@ -308,6 +308,9 @@ importers:
       '@rent-sift/rentals':
         specifier: workspace:*
         version: link:../rentals
+      arktype:
+        specifier: 3.0.11
+        version: 3.0.11
 
   packages/rentals:
     dependencies:

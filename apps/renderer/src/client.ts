@@ -49,9 +49,9 @@ export async function call<K extends keyof Desktop>(
       throw new Error(data.message);
     throw new Error("桌面端请求失败。");
   }
-  const { responses } = await import("@rent-sift/desktop");
+  const { commands } = await import("@rent-sift/desktop");
   try {
-    return responses[action].assert(data);
+    return commands[action].result.assert(data);
   } catch (cause) {
     throw new Error("桌面端返回的数据格式有误。", { cause });
   }

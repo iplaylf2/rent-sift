@@ -1,106 +1,96 @@
 import { archive } from "@rent-sift/catalog/briefs";
 import { prices, report, search, snapshot } from "@rent-sift/catalog/report";
-import { platforms } from "@rent-sift/platforms";
+import {
+  browserStatus,
+  byPlatform,
+  collectedPages,
+  pageReport,
+} from "@rent-sift/platforms/browser";
 import { filters, preferences } from "@rent-sift/rentals";
 import { type } from "arktype";
 
 const count = type("number.integer >= 0 & number.safe");
-const page = type({
-  platform: "string",
-  state: "'ready' | 'needs_human' | 'unrecognized' | 'unavailable' | 'rate_limited' | 'busy'",
-  message: "string",
-  "retryAfterSeconds?": count,
-  "account?": "'signedIn' | 'signedOut'",
-  "verification?": "'visible' | 'title' | 'waiting'",
-});
-export type PageReport = typeof page.infer;
-
-const status = type({
-  mode: "'idle' | 'saved' | 'external' | 'active'",
-  pauses: page.array(),
-  tabs: page.merge({ id: count, list: "boolean", city: "string | null" }).array(),
-});
-export type BrowserStatus = typeof status.infer;
-
 const byUrl = type({ "+": "reject", url: "string.url" });
 const byId = type({ "+": "reject", id: "number.integer > 0 & number.safe" });
 const saved = preferences.or("null");
 const empty = type({ "+": "reject" });
-export const byPlatform = type({
-  "+": "reject",
-  platform: type.enumerated(...platforms.map(({ id }) => id)),
-});
-const params = {
-  search,
-  exportListings: search,
-  importListings: type({ "+": "reject", text: "string", preview: "boolean" }),
-  reports: byId.partial().merge({ "+": "reject", "follow?": "boolean" }),
-  deleteReport: byId,
-  star: byUrl.merge({ "+": "reject", starred: "boolean" }),
-  history: byUrl,
-  openListing: byUrl,
-  remove: byUrl,
-  demo: type({ "+": "reject", enabled: "boolean" }),
-  setPreferences: type({ "+": "reject", value: saved, expected: saved }),
-  browserStatus: empty,
-  verification: empty,
-  focus: byId,
-  focusVerification: byPlatform,
-  confirmResume: byPlatform,
-  clearLogin: empty,
-  close: empty,
-  open: byUrl.merge({ "+": "reject", "login?": "boolean" }),
-  collect: filters,
+
+const definitions = {
+  search: {
+    params: search,
+    result: report.merge({ "+": "reject", demo: "boolean", preferences: saved }),
+  },
+  exportListings: { params: search, result: snapshot.array() },
+  importListings: {
+    params: type({ "+": "reject", text: "string", preview: "boolean" }),
+    result: type({ added: count, skipped: count, sample: snapshot.array() }),
+  },
+  reports: {
+    params: byId.partial().merge({ "+": "reject", "follow?": "boolean" }),
+    result: archive,
+  },
+  deleteReport: { params: byId, result: type.null },
+  star: { params: byUrl.merge({ "+": "reject", starred: "boolean" }), result: type.null },
+  history: { params: byUrl, result: prices },
+  openListing: { params: byUrl, result: type.null },
+  remove: { params: byUrl, result: type.null },
+  demo: { params: type({ "+": "reject", enabled: "boolean" }), result: type.null },
+  setPreferences: {
+    params: type({ "+": "reject", value: saved, expected: saved }),
+    result: type.null,
+  },
+  browserStatus: { params: empty, result: browserStatus },
+  verification: {
+    params: empty,
+    result: type({ platforms: "string[]", recovered: "string[]", external: "boolean" }),
+  },
+  focus: { params: byId, result: type.null },
+  focusVerification: { params: byPlatform, result: type.null },
+  confirmResume: { params: byPlatform, result: type.null },
+  clearLogin: { params: empty, result: type.null },
+  close: { params: empty, result: type.null },
+  open: { params: byUrl.merge({ "+": "reject", "login?": "boolean" }), result: pageReport },
+  collect: {
+    params: filters,
+    result: type({
+      "+": "reject",
+      pages: collectedPages,
+      saved: count,
+      added: count,
+      reportId: count.or("null"),
+    }),
+  },
 };
 
-const results = {
-  search: report.merge({ demo: "boolean", preferences: saved }),
-  exportListings: snapshot.array(),
-  importListings: type({ added: count, skipped: count, sample: snapshot.array() }),
-  reports: archive,
-  deleteReport: type.null,
-  star: type.null,
-  history: prices,
-  openListing: type.null,
-  remove: type.null,
-  demo: type.null,
-  setPreferences: type.null,
-  browserStatus: status,
-  verification: type({ platforms: "string[]", recovered: "string[]", external: "boolean" }),
-  focus: type.null,
-  focusVerification: type.null,
-  confirmResume: type.null,
-  clearLogin: type.null,
-  close: type.null,
-  open: page,
-  collect: type({ pages: page.array(), saved: count, added: count, reportId: count.or("null") }),
-};
+const desktop = type(definitions);
+export type Desktop = typeof desktop.infer;
 
-export type Desktop = {
-  [K in keyof typeof params]: {
-    params: (typeof params)[K]["infer"];
-    result: (typeof results)[K]["infer"];
-  };
-};
+type HandlerResult<K extends keyof Desktop> = Desktop[K]["result"] extends null
+  ? void
+  : Desktop[K]["result"];
 
 type Handlers = {
   [K in keyof Desktop]: (
     input: Desktop[K]["params"],
-  ) => Desktop[K]["result"] | Promise<Desktop[K]["result"]>;
+  ) => HandlerResult<K> | Promise<HandlerResult<K>>;
 };
 
-export const responses: { [K in keyof Desktop]: { assert(raw: unknown): Desktop[K]["result"] } } =
-  results;
-const schemas: { [K in keyof Desktop]: { assert(raw: unknown): Desktop[K]["params"] } } = params;
+export const commands: {
+  [K in keyof Desktop]: {
+    params: { assert(raw: unknown): Desktop[K]["params"] };
+    result: { assert(raw: unknown): Desktop[K]["result"] };
+  };
+} = definitions;
 const request = type({
   "+": "reject",
-  action: type(params).keyof(),
+  action: desktop.keyof(),
   params: type("object").narrow((input) => !Array.isArray(input)),
 });
 
 export function dispatcher(handlers: Handlers) {
-  function invoke<K extends keyof Desktop>(key: K, raw: unknown) {
-    return handlers[key](schemas[key].assert(raw));
+  async function invoke<K extends keyof Desktop>(key: K, raw: unknown) {
+    const result = await handlers[key](commands[key].params.assert(raw));
+    return result ?? null;
   }
   return (body: unknown) => {
     const { action, params: input } = request.assert(body);

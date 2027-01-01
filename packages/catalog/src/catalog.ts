@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from "node:util";
 import { type Listing, listingsByUrl, type Preferences, preferences } from "@rent-sift/rentals";
 
 import { readBrief, tables, writeBrief } from "./brief-store.ts";
-import type { capture, draft } from "./briefs.ts";
+import { type capture, draft } from "./briefs.ts";
 import * as rows from "./report.ts";
 
 export function dataDirectory() {
@@ -66,25 +66,39 @@ const orders = {
   low: "monthlyRent ASC NULLS LAST, lastSeen DESC, url",
   high: "monthlyRent DESC NULLS LAST, lastSeen DESC, url",
 } satisfies Record<NonNullable<Search["order"]>, string>;
+const predicates = {
+  city: "city = :city",
+  platform: "platform = :platform",
+  rentalType: "rentalType = :rentalType",
+  bedrooms: "bedrooms = :bedrooms",
+  keyword: "(instr(title, :keyword) OR instr(details, :keyword))",
+  minRent: "monthlyRent >= :minRent",
+  maxRent: "monthlyRent <= :maxRent",
+  reportId: "url IN (SELECT url FROM brief_item WHERE briefId = :reportId)",
+  starred: "starred = 1",
+  reduced: "monthlyRent < previousRent",
+} satisfies Record<Exclude<keyof Search, "order" | "page">, string>;
+
+function selection(query: Search) {
+  const conditions: string[] = [];
+  const values: Record<string, string | number> = {};
+  const filters: Readonly<Record<string, Search[keyof Search]>> = query;
+  for (const [key, condition] of Object.entries(predicates)) {
+    const value = filters[key];
+    if (value === undefined || value === false) continue;
+    conditions.push(condition);
+    if (value !== true) values[key] = value;
+  }
+  const where = conditions.length ? ` WHERE ${conditions.join(" AND ")}` : "";
+  return { from: `FROM current_listing${where}`, values };
+}
+
+// A saved row may be quoted again. Only bind the new observation, never catalog metadata.
+const observation = rows.snapshot.onUndeclaredKey("delete");
 const insertListing = `
   INSERT INTO listing(url, platform, city, title, details, monthlyRent, rentalType, bedrooms, firstSeen, lastSeen)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  VALUES (:url, :platform, :city, :title, :details, :monthlyRent, :rentalType, :bedrooms, :lastSeen, :lastSeen)
   ON CONFLICT(url) DO`;
-
-function listingValues(item: Listing, seen: number) {
-  return [
-    item.url,
-    item.platform,
-    item.city,
-    item.title,
-    item.details,
-    item.monthlyRent,
-    item.rentalType,
-    item.bedrooms,
-    seen,
-    seen,
-  ];
-}
 
 const pageSize = 20;
 const timeout = 5000;
@@ -235,7 +249,7 @@ export class Catalog {
         WHERE excluded.lastSeen >= listing.lastSeen`);
     const saved: Listing[] = [];
     for (const item of batch.values()) {
-      if (upsert.run(...listingValues(item, seen)).changes) saved.push(item);
+      if (upsert.run(observation.assert({ ...item, lastSeen: seen })).changes) saved.push(item);
     }
     return saved;
   }
@@ -273,19 +287,7 @@ export class Catalog {
   }
 
   publish(input: typeof draft.infer) {
-    for (const [index, { terms }] of input.candidates.entries()) {
-      if (!terms) continue;
-      const { station, destination, route, transfers, rideMinutes, meters } = terms;
-      if (meters !== undefined && !station?.trim())
-        throw new Error(`第 ${index + 1} 套房源的挂牌站距缺少对应上车站。`);
-      if (
-        (route !== undefined || transfers !== undefined || rideMinutes !== undefined) &&
-        (!station?.trim() || !destination?.trim())
-      )
-        throw new Error(
-          `第 ${index + 1} 套房源的线路、换乘或乘车时间需注明上车站 station 和目的地 destination。`,
-        );
-    }
+    draft.assert(input);
     return this.#transaction("BEGIN IMMEDIATE", () => writeBrief(this.#db, input));
   }
 
@@ -317,44 +319,13 @@ export class Catalog {
     );
   }
 
-  #selection(query: Search) {
-    const conditions: string[] = [];
-    const values: (number | string)[] = [];
-    for (const key of ["city", "platform", "rentalType", "bedrooms"] as const) {
-      const value = query[key];
-      if (value === undefined) continue;
-      conditions.push(`${key} = ?`);
-      values.push(value);
-    }
-    if (query.keyword) {
-      conditions.push("(instr(title, ?) OR instr(details, ?))");
-      values.push(query.keyword, query.keyword);
-    }
-    if (query.minRent !== undefined) {
-      conditions.push("monthlyRent >= ?");
-      values.push(query.minRent);
-    }
-    if (query.maxRent !== undefined) {
-      conditions.push("monthlyRent <= ?");
-      values.push(query.maxRent);
-    }
-    if (query.reportId !== undefined) {
-      conditions.push("url IN (SELECT url FROM brief_item WHERE briefId = ?)");
-      values.push(query.reportId);
-    }
-    if (query.starred) conditions.push("starred = 1");
-    if (query.reduced) conditions.push("monthlyRent < previousRent");
-    const from = `FROM current_listing${conditions.length ? ` WHERE ${conditions.join(" AND ")}` : ""}`;
-    return { from, values };
-  }
-
   snapshots(query: Search) {
-    const { from, values } = this.#selection(query);
+    const { from, values } = selection(query);
     const rowsToShare = this.#db
       .prepare(`
       SELECT url, platform, city, title, details, monthlyRent, rentalType, bedrooms, lastSeen
       ${from} ORDER BY ${orders[query.order ?? "recent"]}`)
-      .all(...values);
+      .all(values);
     return rows.snapshot.array().assert(rowsToShare);
   }
 
@@ -364,35 +335,35 @@ export class Catalog {
       const insert = this.#db.prepare(`${insertListing} NOTHING`);
       let added = 0;
       for (const item of batch.values()) {
-        if (insert.run(...listingValues(item, item.lastSeen)).changes) added++;
+        if (insert.run(item).changes) added++;
       }
       return added;
     });
   }
 
   #summary(query: Search) {
-    const { from, values } = this.#selection(query);
+    const { from, values } = selection(query);
     const metrics = rows.metrics.assert(
       this.#db
         .prepare(`SELECT count(*) total, count(DISTINCT city) cityCount, count(monthlyRent) priced,
         median(monthlyRent) median, min(monthlyRent) lowest, max(monthlyRent) highest,
         count(*) FILTER (WHERE monthlyRent < previousRent) reductions,
         max(lastSeen) latest ${from}`)
-        .get(...values),
+        .get(values),
     );
     const sources = rows.sources.assert(
       this.#db
         .prepare(`SELECT platform, count(*) total, median(monthlyRent) median
         ${from} GROUP BY platform ORDER BY total DESC, platform`)
-        .all(...values),
+        .all(values),
     );
     const spread = (metrics.highest ?? 0) - (metrics.lowest ?? 0);
     const step = Math.max(500, Math.ceil(spread / 5000) * 500);
     const buckets = rows.buckets.assert(
       this.#db
-        .prepare(`SELECT CAST(monthlyRent / ? AS INTEGER) * ? AS start,
+        .prepare(`SELECT CAST(monthlyRent / :step AS INTEGER) * :step AS start,
         count(*) total ${from} GROUP BY start HAVING start IS NOT NULL ORDER BY start`)
-        .all(step, step, ...values),
+        .all({ ...values, step }),
     );
     return { from, values, stats: { metrics, sources, buckets, step } };
   }
@@ -402,7 +373,7 @@ export class Catalog {
       const { from, values, stats } = this.#summary(query);
       const cities = this.#db
         .prepare(`SELECT DISTINCT city ${from} ORDER BY city`)
-        .all(...values)
+        .all(values)
         .map((row) => String(row.city));
       return { ...stats, cities };
     });
@@ -416,8 +387,8 @@ export class Catalog {
       const items = rows.listings.assert(
         this.#db
           .prepare(`SELECT * ${from} ORDER BY ${orders[query.order ?? "recent"]}
-        LIMIT ? OFFSET ?`)
-          .all(...values, pageSize, (page - 1) * pageSize),
+        LIMIT :pageSize OFFSET :offset`)
+          .all({ ...values, pageSize, offset: (page - 1) * pageSize }),
       );
       const cities = this.#db
         .prepare("SELECT DISTINCT city FROM listing ORDER BY city")

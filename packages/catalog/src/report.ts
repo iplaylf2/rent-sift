@@ -14,7 +14,7 @@ export const searchFields = analysisFields.merge({
   "reportId?": type("number.integer > 0 & number.safe").describe("仅查该版本仍在库的房源"),
   "page?": "number.integer > 0 & number.safe",
 });
-export const search = searchFields.narrow(checkFilters);
+export const search = searchFields.filter(checkFilters);
 
 const rent = listing.get("monthlyRent");
 const integer = type("number.integer & number.safe");
@@ -51,13 +51,17 @@ export const buckets = type({ "+": "reject", start: count, total: count }).array
 
 export type History = typeof prices.infer;
 
-export const report = type({
+export const analysis = type({
+  "+": "reject",
   metrics,
   sources,
   buckets,
   step: "number",
-  items: listings,
   cities: "string[]",
+});
+export const report = analysis.merge({
+  "+": "reject",
+  items: listings,
   platforms: "string[]",
   page: count,
   pageCount: count,

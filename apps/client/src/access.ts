@@ -1,6 +1,6 @@
 import type { Catalog } from "@rent-sift/catalog";
-import type { PageReport } from "@rent-sift/desktop";
 import { platforms } from "@rent-sift/platforms";
+import type { PageReport } from "@rent-sift/platforms/browser";
 
 const minimumBackoff = 60_000;
 

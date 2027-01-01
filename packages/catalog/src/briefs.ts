@@ -23,11 +23,27 @@ export const terms = type({
   "rideMinutes?": count.describe("车内分钟数，不含步行和等车，注明估算依据"),
   "shortlist?": "boolean",
 });
+// Archived reports can predate the endpoint requirements for new submissions.
+const submittedTerms = terms.narrow(
+  ({ station, destination, route, transfers, rideMinutes, meters }, ctx) => {
+    if (meters !== undefined && !station)
+      return ctx.reject({ relativePath: ["station"], message: "挂牌站距需注明上车站 station。" });
+    if (
+      (route !== undefined || transfers !== undefined || rideMinutes !== undefined) &&
+      (!station || !destination)
+    )
+      return ctx.reject({
+        relativePath: [station ? "destination" : "station"],
+        message: "线路、换乘或乘车时间需注明上车站 station 和目的地 destination。",
+      });
+    return true;
+  },
+);
 const candidate = type({
   "+": "reject",
   url: listing.get("url").describe("房源库中已有的详情链接"),
   reason: text.describe("与具体备选比较，写明差值方向，通勤比较注明目的地"),
-  "terms?": terms.describe(
+  "terms?": submittedTerms.describe(
     "金额以元计，未知省略，明确免费填 0。通勤需注明起终点。少数优先约看的房源标记 shortlist",
   ),
   "caution?": text.describe("本套特有风险和待核实事项，省略话术"),

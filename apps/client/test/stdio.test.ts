@@ -7,13 +7,24 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/server/validators/ajv";
 import { Catalog } from "@rent-sift/catalog";
 import { type } from "arktype";
 import { test } from "vitest";
 
 const reply = type({ jsonrpc: "'2.0'", id: "number", result: "unknown", "error?": "never" });
-const registry = type({ tools: type({ name: "string", inputSchema: "object" }).array() });
-const success = type({ "isError?": "false", structuredContent: "object" });
+const registry = type({
+  tools: type({
+    name: "string",
+    inputSchema: "object",
+    outputSchema: { type: "'object'", additionalProperties: "false", required: "string[] > 0" },
+  }).array(),
+});
+const success = type({
+  "isError?": "false",
+  structuredContent: "object",
+  content: [{ type: "'text'", text: "string" }],
+});
 const failure = type({ isError: "true", content: [{ type: "'text'", text: "string" }] });
 const analysis = type({
   metrics: { total: "number", median: "number | null" },
@@ -22,12 +33,12 @@ const analysis = type({
 });
 const publication = type({ count: "number", reportId: "number" });
 
-test(
-  "MCP exposes the registry and validates requests before launching Chromium",
+test.for(["2025-11-25", "2026-07-28"])(
+  "MCP %s exposes the registry and validates requests before launching Chromium",
   {
     timeout: 10000,
   },
-  async (t) => {
+  async (protocolVersion, t) => {
     const dir = mkdtempDisposableSync(join(tmpdir(), "rent-sift-mcp-"));
     const path = join(dir.path, "rentals.sqlite3");
     const child = spawn(process.execPath, ["src/main.ts"], {
@@ -47,9 +58,22 @@ test(
     });
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
 
+    const clientInfo = { name: "rent-sift-test", version: "1.0.0" };
+    const legacy = protocolVersion === "2025-11-25";
+    const envelope = legacy
+      ? {}
+      : {
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": protocolVersion,
+            "io.modelcontextprotocol/clientInfo": clientInfo,
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+        };
     let requestId = 0;
     async function request(method: string, params: object) {
-      child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: ++requestId, method, params })}\n`);
+      child.stdin.write(
+        `${JSON.stringify({ jsonrpc: "2.0", id: ++requestId, method, params: { ...envelope, ...params } })}\n`,
+      );
       const line = await lines.next();
       assert.ok(!line.done);
       const response = reply.assert(JSON.parse(line.value));
@@ -57,13 +81,22 @@ test(
       return response.result;
     }
 
-    await request("initialize", {
-      protocolVersion: "2025-11-25",
-      capabilities: {},
-      clientInfo: { name: "rent-sift-test", version: "1.0.0" },
-    });
-    child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+    const info = legacy
+      ? await request("initialize", { protocolVersion, capabilities: {}, clientInfo })
+      : await request("server/discover", {});
+    assert.match(type({ instructions: "string" }).assert(info).instructions, /confirm_resume/);
+    if (legacy) child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+    else assert.partialDeepStrictEqual(info, { supportedVersions: [protocolVersion] });
     const { tools } = registry.assert(await request("tools/list", {}));
+    const validator = new AjvJsonSchemaValidator();
+    const outputs = new Map(
+      tools.map(({ name, outputSchema }) => [name, validator.getValidator(outputSchema)]),
+    );
+    function validate(name: string, data: unknown) {
+      const check = outputs.get(name);
+      assert.ok(check, name);
+      return check(data).valid;
+    }
     function schema(name: string) {
       const tool = tools.find((entry) => entry.name === name);
       assert.ok(tool, name);
@@ -83,7 +116,10 @@ test(
 
     const call = (name: string, args = {}) => request("tools/call", { name, arguments: args });
     async function output(name: string, args = {}) {
-      return success.assert(await call(name, args)).structuredContent;
+      const { structuredContent, content } = success.assert(await call(name, args));
+      assert.deepEqual(JSON.parse(content[0].text), structuredContent);
+      assert.ok(validate(name, structuredContent), name);
+      return structuredContent;
     }
     async function rejected(name: string, args = {}) {
       return failure.assert(await call(name, args)).content[0].text;
@@ -102,6 +138,27 @@ test(
     assert.match(await rejected("collect_rentals"), /请先打开/);
     assert.equal((await analyze()).metrics.total, 0);
     assert.partialDeepStrictEqual(await output("get_preferences"), { preferences: null });
+    assert.equal(validate("get_preferences", { preferences: { filters: { city: 3 } } }), false);
+    const page = { platform: "lianjia", state: "ready", message: "已读取" };
+    assert.ok(validate("open_rentals", page));
+    const capture = {
+      pages: [{ ...page, count: 2 }],
+      filters: { minRent: 0 },
+      matched: 0,
+      saved: 0,
+      added: 0,
+      duplicates: 0,
+      readMs: 2,
+      reportId: null,
+      listings: [],
+    };
+    assert.ok(validate("collect_rentals", capture));
+    assert.equal(validate("collect_rentals", { ...capture, pages: [page] }), false);
+    assert.equal(
+      validate("collect_rentals", { ...capture, filters: { notes: "私人偏好" } }),
+      false,
+    );
+    assert.deepEqual(await output("close_browser"), { closed: true });
     assert.equal(existsSync(path), false);
     using db = new Catalog(path);
     db.pause("lianjia", Date.now() - 1);
@@ -131,8 +188,8 @@ test(
     ]);
     using writer = new DatabaseSync(path);
     writer.exec("BEGIN IMMEDIATE; UPDATE listing SET monthlyRent = 2800");
-    const summary = await call("analyze_rentals", { city: "杭州" });
-    assert.partialDeepStrictEqual(summary, { structuredContent: { metrics: { median: 3100 } } });
+    const summary = await output("analyze_rentals", { city: "杭州" });
+    assert.partialDeepStrictEqual(summary, { metrics: { median: 3100 } });
     assert.ok(!JSON.stringify(summary).includes("仅限本地查看"));
     assert.ok(!JSON.stringify(summary).includes("/zufang/101.html"));
     writer.exec("COMMIT");
@@ -146,10 +203,18 @@ test(
       notes: "希望小区安静",
     };
     await rejected("set_preferences", { preferences });
-    await output("set_preferences", { preferences, expected: null });
+    assert.deepEqual(
+      await output("set_preferences", {
+        preferences: { ...preferences, notes: "  希望小区安静  " },
+        expected: null,
+      }),
+      { preferences },
+    );
     const local = await analyze();
     assert.deepEqual(local.filters, preferences.filters);
     assert.equal(local.metrics.total, 0);
+    assert.equal(validate("analyze_rentals", { ...local, items: [] }), false);
+    assert.equal(validate("analyze_rentals", { ...local, filters: { maxRent: "贵" } }), false);
     assert.ok(!JSON.stringify(local).includes("中央公园站"));
     assert.partialDeepStrictEqual(await output("list_platforms"), {
       city: "杭州",

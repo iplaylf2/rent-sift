@@ -1,5 +1,4 @@
 import type { Catalog } from "@rent-sift/catalog";
-import type { BrowserStatus, PageReport } from "@rent-sift/desktop";
 import {
   matchesLoginHome,
   type Platform,
@@ -10,6 +9,7 @@ import {
   platforms,
   savedDetail,
 } from "@rent-sift/platforms";
+import type { BrowserStatus, PageReport } from "@rent-sift/platforms/browser";
 import { type Filters, type Listing, listingsByUrl, matches } from "@rent-sift/rentals";
 import type { BrowserContext, Page } from "patchright";
 

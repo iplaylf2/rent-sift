@@ -44,7 +44,7 @@ function validRange({ minRent, maxRent }: Filters) {
 
 export function checkFilters(query: Filters, ctx: Traversal) {
   if (Array.isArray(query)) return ctx.mustBe("an object");
-  return validRange(query) || ctx.reject({ message: rangeError, path: ["maxRent"] });
+  return validRange(query) || ctx.reject({ message: rangeError, relativePath: ["maxRent"] });
 }
 
 export function mergeFilters<T extends Filters>(query: T, saved?: Filters) {
@@ -53,7 +53,7 @@ export function mergeFilters<T extends Filters>(query: T, saved?: Filters) {
   return applied;
 }
 
-export const filters = filterFields.narrow(checkFilters);
+export const filters = filterFields.filter(checkFilters);
 
 const trip = type({
   "+": "reject",
@@ -68,7 +68,7 @@ export const preferences = type({
   filters,
   "publicTransit?": trip.array().atLeastLength(1).describe("单程公共交通要求，仅供评估"),
   "notes?": text.describe("其他偏好，不参与筛选"),
-}).narrow(
+}).filter(
   ({ filters: query, publicTransit, notes }, ctx) =>
     !!notes ||
     !!publicTransit ||

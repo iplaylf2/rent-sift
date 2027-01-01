@@ -49,54 +49,23 @@ export async function openDesktop(
     exportListings: (query) => local().db.snapshots(query),
     importListings: ({ text, preview }) => importListings(local().db, text, preview),
     reports: ({ id, follow }) => catalog().reports(id, follow),
-    deleteReport: ({ id }) => {
-      catalog().deleteReport(id);
-      return null;
-    },
-    star: ({ url, starred }) => {
-      catalog().star(url, starred);
-      return null;
-    },
+    deleteReport: ({ id }) => catalog().deleteReport(id),
+    star: ({ url, starred }) => catalog().star(url, starred),
     history: ({ url }) => catalog().history(url),
-    openListing: async ({ url }) => {
-      await local().browser.openListing(url);
-      return null;
-    },
-    remove: ({ url }) => {
-      catalog().remove(url);
-      return null;
-    },
+    openListing: ({ url }) => local().browser.openListing(url),
+    remove: ({ url }) => catalog().remove(url),
     demo: ({ enabled }) => {
       demo?.[Symbol.dispose]();
       demo = enabled ? createDemo() : undefined;
-      return null;
     },
-    setPreferences: ({ value, expected }) => {
-      local().db.setPreferences(value, expected);
-      return null;
-    },
+    setPreferences: ({ value, expected }) => local().db.setPreferences(value, expected),
     browserStatus: () => local().browser.status(),
     verification: () => local().browser.verification(),
-    confirmResume: ({ platform }) => {
-      local().browser.access.confirm(platform);
-      return null;
-    },
-    focusVerification: async ({ platform }) => {
-      await local().browser.focusVerification(platform);
-      return null;
-    },
-    focus: async ({ id }) => {
-      await local().browser.focus(id);
-      return null;
-    },
-    clearLogin: async () => {
-      await local().browser.clearLogin();
-      return null;
-    },
-    close: async () => {
-      await local().browser.close();
-      return null;
-    },
+    confirmResume: ({ platform }) => local().browser.access.confirm(platform),
+    focusVerification: ({ platform }) => local().browser.focusVerification(platform),
+    focus: ({ id }) => local().browser.focus(id),
+    clearLogin: () => local().browser.clearLogin(),
+    close: () => local().browser.close(),
     open: ({ url, login }) => local().browser.open(url, login),
     collect: async (filters) => {
       const { pages, saved, added, reportId } = await local().browser.collect(filters, {

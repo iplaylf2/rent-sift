@@ -1,4 +1,3 @@
-import type { PageReport } from "@rent-sift/desktop";
 import {
   matchesLoginHome,
   type Platform,
@@ -6,6 +5,7 @@ import {
   platformForLogin,
   platformForOrigin,
 } from "@rent-sift/platforms";
+import type { PageReport } from "@rent-sift/platforms/browser";
 import { listingReader } from "@rent-sift/platforms/listings";
 import type { Listing } from "@rent-sift/rentals";
 import { errors, type Locator, type Page } from "patchright";
